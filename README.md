@@ -31,6 +31,46 @@ Adding an organisation:
 Nothing else is per organisation: the reviewer reviews any repo its App is
 installed on.
 
+## Setting up a machine for agents
+
+Agents push branches and open pull requests as the id4me-agent App, never as
+a person, with a token minted for one repository per use that lives at most
+an hour. `agent/agent_app.py` mints it from the App's key in Infisical and is
+git's credential helper for the id4me organisations. The machine needs
+python3, git, openssl and gh, and an `infisical` sign-in (a person's login or
+a machine identity's `INFISICAL_TOKEN`) that can read Infisical project
+id4me-agent.
+
+Clone this repo to a directory that stays put, and point git at the helper for
+each organisation that has installed the App:
+
+```
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/id4me-agent
+git clone https://github.com/id4me-operations/delivery.git "$dir"
+python3 "$dir/agent/agent_app.py" setup <org>...
+```
+
+git runs the helper from that clone, so move it only by setting up again.
+Update it with `git -C "$dir" pull --ff-only`, or check out the commit your
+factory pins. `setup` writes one git config file and includes it from
+`~/.gitconfig` for every repository whose remote is in an organisation named:
+the helper, the App's bot as commit author, and https kept for those
+organisations when a `url.insteadOf` or `url.pushInsteadOf` rewrites
+github.com to ssh. It refuses when a push there would still not go over https
+through the helper.
+
+Then, as the App:
+
+```
+python3 "$dir/agent/agent_app.py" gh <org>/<repo> -- pr create ...
+git -c credential.helper= -c "credential.helper=!python3 $dir/agent/agent_app.py credential" -c credential.useHttpPath=true clone https://github.com/<org>/<repo>.git
+```
+
+`mint <org>/<repo>` shows what a token would be minted for and when it
+expires, never the token. `check` is read-only: the live App's permissions
+and owner, the rules of each organisation's default branches, and this
+machine's routing. `agent_app.py --help` describes every command.
+
 ## The AI reviewer
 
 Anyone with write access here asks for a review of one pull request:

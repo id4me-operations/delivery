@@ -16,7 +16,7 @@ if command -v shellcheck >/dev/null; then
   need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh
   need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh
 fi
-if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/review"/*.sh "$root/actions"; then
+if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/review"/*.sh "$root/actions" "$root/agent"; then
   bad "a file carries a comment"
 else
   ok
@@ -30,8 +30,8 @@ public_refs() {
     -e '\bI[D]-[0-9]+\b' \
     -e 'azurecr[.]io|dev[.]azure[.]com|visualstudio[.]com|atlassian[.]net|[.]internal\b|[.]ts[.]net\b' \
     -e 'nuc-agen[t]|agent-bo[x]|omarch[y]' \
-    -e '\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b' \
     "$1" && found=0
+  grep -rnIE --exclude-dir=.git '\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b' "$1" | grep -v 'X-GitHub-Api-Version' && found=0
   grep -rnIE --exclude-dir=.git --exclude=lab-deploy.yml '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' "$1" && found=0
   return "$found"
 }
@@ -45,6 +45,8 @@ for s in "someone""@example.org" "sto""_0123abcd" "I""D-42" "x.azurecr""."io "ag
   printf 'see %s\n' "$s" >"$probe/f"
   need "the public check misses $s" public_refs "$probe"
 done
+printf '"X-GitHub-Api-Version": "%s"\n' "2022""-11-28" >"$probe/f"
+never "the public check refuses the GitHub API version a request pins" public_refs "$probe"
 rm -rf "$probe"
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
@@ -61,6 +63,8 @@ need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/wo
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
+
+if out=$(python3 -m unittest discover -s "$root/agent" 2>&1); then ok; else bad "agent tests: $out"; fi
 
 for t in "$root"/tests/*.test.sh "$root"/review/*.test.sh "$root"/actions/*/*.test.sh; do
   [ -e "$t" ] || continue
