@@ -1,0 +1,10 @@
+{
+  "areas": {
+    "controls": [
+      ".github/workflows/**",
+      "rulesets/**",
+      "scripts/**",
+      ".risk/**"
+    ]
+  }
+}

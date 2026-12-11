@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${FAKE:?FAKE not set}"
+printf '%s\n' "$*" >>"$FAKE/calls"
+if [ "$1" = repo ] && [ "$2" = clone ]; then
+  mkdir -p "$4"
+  exit 0
+fi
+[ "$1" = api ] || { echo "fake gh: $1 is not faked" >&2; exit 1; }
+shift
+method=GET
+path=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method=$2; shift 2 ;;
+    --input) cat "$2" >>"$FAKE/posted"; echo >>"$FAKE/posted"; shift 2 ;;
+    --paginate) shift ;;
+    *) path=${path:-$1}; shift ;;
+  esac
+done
+if [ "$method" != GET ]; then
+  printf '%s %s\n' "$method" "$path" >>"$FAKE/writes"
+  echo '{}'
+  exit 0
+fi
+f="$FAKE/api/$(printf '%s' "${path%%\?*}" | tr '/' '_').json"
+[ -f "$f" ] || { echo "fake gh: no $f" >&2; exit 1; }
+cat "$f"

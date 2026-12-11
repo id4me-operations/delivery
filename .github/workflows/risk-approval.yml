@@ -1,0 +1,53 @@
+name: risk-approval
+run-name: risk-approval ${{ inputs.repo || 'all' }}${{ inputs.pr && format('#{0}', inputs.pr) || '' }}
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository name in id4me-operations; empty for every open pull request
+        required: false
+        type: string
+      pr:
+        description: Pull request number
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: risk-approval-${{ inputs.repo || 'all' }}-${{ inputs.pr || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  judge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: install riskelle
+        env:
+          RISKELLE_VERSION: v0.21.0
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://github.com/bobmcallan/riskelle/releases/download/$RISKELLE_VERSION/install.sh"
+          RISKELLE_INSTALL_DIR="$RUNNER_TEMP/bin" sh "$RUNNER_TEMP/install.sh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: judge and post
+        env:
+          LEVEL0_IDENTITY_ID: LEVEL0_IDENTITY_ID_VALUE
+          LEVEL0_PROJECT_ID: LEVEL0_PROJECT_ID_VALUE
+          REPO: ${{ inputs.repo }}
+          PR: ${{ inputs.pr }}
+        run: |
+          GH_TOKEN=$(scripts/ci-token.sh)
+          export GH_TOKEN
+          if [ -n "$REPO" ] && [ -n "$PR" ]; then
+            scripts/risk-approval.sh "$REPO" "$PR"
+          else
+            scripts/risk-approval.sh
+          fi
