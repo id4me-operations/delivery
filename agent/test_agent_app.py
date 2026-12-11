@@ -131,7 +131,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.calls.append(("GET", self.path, None))
-        if self.path == "/repos/id4me-operations/dashboard/installation":
+        if self.path == "/repos/id4me-operations/id4me-dashboard/installation":
             if not self.server.verify(self.headers.get("Authorization", "")):
                 return self.answer(401, {})
             return self.answer(200, {"id": INSTALLATION})
@@ -249,13 +249,13 @@ class AgentAppTest(unittest.TestCase):
         self.created()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(0, app.main(["mint", "id4me-operations/dashboard.git"]))
+            self.assertEqual(0, app.main(["mint", "id4me-operations/id4me-dashboard.git"]))
         shown = json.loads(out.getvalue())
-        self.assertEqual("id4me-operations/dashboard", shown["repository"])
+        self.assertEqual("id4me-operations/id4me-dashboard", shown["repository"])
         self.assertEqual("2026-12-11T04:00:00Z", shown["expires_at"])
         self.assertNotIn(TOKEN, out.getvalue())
         post = [c for c in self.gh.calls if c[0] == "POST"][0]
-        self.assertEqual({"repositories": ["dashboard"], "permissions": app.PERMISSIONS}, post[2])
+        self.assertEqual({"repositories": ["id4me-dashboard"], "permissions": app.PERMISSIONS}, post[2])
         self.assertIn("-sign /dev/stdin", self.traces())
         self.assert_no_secret(self.traces(), out.getvalue())
 
@@ -263,17 +263,17 @@ class AgentAppTest(unittest.TestCase):
         self.created()
         self.gh.permissions_out = dict(app.PERMISSIONS, statuses="write")
         with self.assertRaises(app.Refused):
-            app.mint("id4me-operations/dashboard")
+            app.mint("id4me-operations/id4me-dashboard")
         self.gh.permissions_out = None
-        self.gh.repos_out = ["dashboard", "delivery"]
+        self.gh.repos_out = ["id4me-dashboard", "id4me-delivery"]
         with self.assertRaises(app.Refused):
-            app.mint("id4me-operations/dashboard")
+            app.mint("id4me-operations/id4me-dashboard")
 
     def test_repository_names_outside_the_organisation_are_refused(self):
-        for bad in ("dashboard", "other-org/dashboard", "id4me-operations/..", "a/b/c", "..", "id4me-operations/dash board"):
+        for bad in ("id4me-dashboard", "other-org/dashboard", "id4me-operations/..", "a/b/c", "..", "id4me-operations/dash board"):
             with self.assertRaises(app.Refused, msg=bad):
                 app.repo_ref(bad)
-        self.assertEqual(("id4me-operations", "dashboard"), app.repo_ref("ID4ME-Operations/dashboard.git"))
+        self.assertEqual(("id4me-operations", "id4me-dashboard"), app.repo_ref("ID4ME-Operations/id4me-dashboard.git"))
         self.assertEqual(("id4me-platform", "user.service"), app.repo_ref("id4me-platform/user.service"))
         with mock.patch.dict(os.environ, {"ID4ME_AGENT_ORGS": "id4me-operations"}):
             with self.assertRaises(app.Refused):
@@ -286,7 +286,7 @@ class AgentAppTest(unittest.TestCase):
 
     def test_credential_helper_answers_only_for_the_organisation(self):
         self.created()
-        got = self.credential("protocol=https\nhost=github.com\npath=id4me-operations/dashboard.git\n\n")
+        got = self.credential("protocol=https\nhost=github.com\npath=id4me-operations/id4me-dashboard.git\n\n")
         self.assertIn("username=x-access-token\n", got)
         self.assertIn(f"password={TOKEN}\n", got)
         self.assertIn("password_expiry_utc=", got)
@@ -300,19 +300,19 @@ class AgentAppTest(unittest.TestCase):
         for zone in ("Australia/Sydney", "America/New_York", "UTC"):
             with mock.patch.dict(os.environ, {"TZ": zone}):
                 time.tzset()
-                got = self.credential("protocol=https\nhost=github.com\npath=id4me-operations/dashboard.git\n\n")
+                got = self.credential("protocol=https\nhost=github.com\npath=id4me-operations/id4me-dashboard.git\n\n")
             time.tzset()
             self.assertIn(f"password_expiry_utc={want}\n", got, zone)
 
     def test_credential_helper_fails_closed_when_no_token_can_be_minted(self):
-        self.assertEqual("quit=1\n", self.credential("protocol=https\nhost=github.com\npath=id4me-operations/dashboard\n\n"))
+        self.assertEqual("quit=1\n", self.credential("protocol=https\nhost=github.com\npath=id4me-operations/id4me-dashboard\n\n"))
 
     def test_the_token_command_is_the_seam_for_vended_tokens(self):
         vend = os.path.join(self.bin, "vend")
         put(vend, '#!/bin/sh\nprintf \'{"token": "vended-%s", "expires_at": "2026-12-11T04:00:00Z"}\' "$1"\n')
         os.chmod(vend, 0o755)
         os.environ["ID4ME_AGENT_TOKEN_COMMAND"] = vend
-        self.assertEqual("vended-id4me-operations/dashboard", app.mint("id4me-operations/dashboard")["token"])
+        self.assertEqual("vended-id4me-operations/id4me-dashboard", app.mint("id4me-operations/id4me-dashboard")["token"])
         self.assertEqual([], self.gh.calls)
 
     def test_creation_stores_the_id_and_key_in_infisical_on_stdin_and_never_prints_them(self):
@@ -373,7 +373,7 @@ class AgentAppTest(unittest.TestCase):
             self.assertIn("email = 99+id4me-agent[bot]@users.noreply.github.com", inc)
             got = subprocess.run(["git", "config", "--global", "--get-regexp", "includeif"], capture_output=True, text=True).stdout
             self.assertIn("hasconfig:remote.*.url:https://github.com/id4me-operations/**.path", got)
-            for remote, bot in (("https://github.com/id4me-operations/dashboard.git", True), ("https://github.com/orbelle/satelle.git", False)):
+            for remote, bot in (("https://github.com/id4me-operations/id4me-dashboard.git", True), ("https://github.com/orbelle/satelle.git", False)):
                 repo = os.path.join(self.d, "r" + str(bot))
                 subprocess.run(["git", "init", "-q", repo], check=True)
                 subprocess.run(["git", "-C", repo, "remote", "add", "origin", remote], check=True)
@@ -420,7 +420,7 @@ class AgentAppTest(unittest.TestCase):
     def test_check_reads_the_live_rules_of_each_default_branch_and_refuses_a_status_pinned_to_the_agent(self):
         self.home()
         live = {"apps/id4me-agent": {"id": APP_ID, "owner": {"login": "id4me-services"}, "permissions": dict(app.PERMISSIONS)},
-                "orgs/id4me-operations/repos?per_page=100&page=1": [{"name": "dashboard", "default_branch": "main"},
+                "orgs/id4me-operations/repos?per_page=100&page=1": [{"name": "id4me-dashboard", "default_branch": "main"},
                                                                     {"name": "old", "default_branch": "main", "archived": True}]}
         pinned = lambda pin: [{"type": "required_status_checks", "parameters": {"required_status_checks": [
             {"context": "id4me-reviewer/approved", "integration_id": pin}]}}]
@@ -431,21 +431,21 @@ class AgentAppTest(unittest.TestCase):
             return live.get(path)
 
         with mock.patch.dict(os.environ, {"ID4ME_AGENT_ORGS": "id4me-operations"}), mock.patch.object(app, "gh_read", read):
-            live["repos/id4me-operations/dashboard/rules/branches/main"] = pinned(5485746)
+            live["repos/id4me-operations/id4me-dashboard/rules/branches/main"] = pinned(5485746)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(0, app.main(["check"]))
             self.assertNotIn("repos/id4me-operations/old/rules/branches/main", asked)
-            live["repos/id4me-operations/dashboard/rules/branches/main"] = pinned(APP_ID)
+            live["repos/id4me-operations/id4me-dashboard/rules/branches/main"] = pinned(APP_ID)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(1, app.main(["check"]))
-            self.assertIn("id4me-operations/dashboard main is pinned to id4me-agent", out.getvalue())
-            del live["repos/id4me-operations/dashboard/rules/branches/main"]
+            self.assertIn("id4me-operations/id4me-dashboard main is pinned to id4me-agent", out.getvalue())
+            del live["repos/id4me-operations/id4me-dashboard/rules/branches/main"]
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(0, app.main(["check"]))
-            self.assertIn("note: gh could not read the rules of id4me-operations/dashboard main", out.getvalue())
+            self.assertIn("note: gh could not read the rules of id4me-operations/id4me-dashboard main", out.getvalue())
 
     def test_check_reads_every_page_of_an_organisations_repositories(self):
         pages = {f"orgs/id4me-operations/repos?per_page=2&page={n}": rows for n, rows in
@@ -459,7 +459,7 @@ class AgentAppTest(unittest.TestCase):
         self.home()
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, app.main(["setup"]))
-        subprocess.run(["git", "config", "--global", "url.ssh://github.com/id4me-operations/dashboard.pushInsteadOf",
+        subprocess.run(["git", "config", "--global", "url.ssh://github.com/id4me-operations/id4me-dashboard.pushInsteadOf",
                         "https://github.com/id4me-operations/id4me-agent-probe.git"], check=True)
         live = {"apps/id4me-agent": {"id": APP_ID, "owner": {"login": "id4me-services"}, "permissions": dict(app.PERMISSIONS)}}
         out = io.StringIO()

@@ -1,4 +1,4 @@
-# Review criteria for delivery
+# Review criteria for id4me-delivery
 
 This repo holds id4me-operations' protection: what it declares is what every
 other repo's pull requests must pass. Refuse a pull request that:

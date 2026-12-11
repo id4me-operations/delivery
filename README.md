@@ -1,4 +1,4 @@
-# delivery
+# id4me-delivery
 
 The id4me-operations GitHub organisation's protection: the rules every repo
 here runs under, declared as code and changed only by a pull request to this
@@ -13,7 +13,7 @@ the organisation in `docs/id4me-operations-org.md`.
 ```
 rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
-scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from delivery's main
+scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from id4me-delivery's main
 scripts/identity.sh           the Infisical OIDC identities of the lab deploy and the reviewer (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
@@ -68,7 +68,7 @@ each organisation that has installed the App:
 
 ```
 dir=${XDG_DATA_HOME:-$HOME/.local/share}/id4me-agent
-git clone https://github.com/id4me-operations/delivery.git "$dir"
+git clone https://github.com/id4me-operations/id4me-delivery.git "$dir"
 python3 "$dir/agent/agent_app.py" setup <org>...
 ```
 
@@ -115,7 +115,7 @@ needs only repo admin, not admin:org. `main`:
 `release-tags` refuses moving or deleting a `v*` tag.
 
 No App and no workflow sets these rules. They are applied with a signed-in
-login that is admin of the repos, always from the declarations on delivery's
+login that is admin of the repos, always from the declarations on id4me-delivery's
 main, never from a working tree, so only a merged change is ever applied:
 
 ```
@@ -142,7 +142,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: id4me-operations/delivery/.github/workflows/lab-deploy.yml@main
+    uses: id4me-operations/id4me-delivery/.github/workflows/lab-deploy.yml@main
     with:
       app: <lab app>
 ```
@@ -158,8 +158,13 @@ through the ruleset.
 One Infisical identity, id4me-operations-lab-deploy (`scripts/identity.sh
 apply lab-deploy`), serves every lab app. It accepts only a GitHub OIDC token of a push
 to main of an id4me-operations repository whose job is this workflow on this
-repo's main (`repository_owner`, `event_name`, `ref`, `ref_type` and
-`job_workflow_ref` claims). Infisical's free plan has no path-scoped grants,
+repo's main (`repository_owner_id`, `event_name`, `ref`, `ref_type` and
+`job_workflow_ref` claims). The organisation is bound by its id; GitHub's
+token carries no id for the called workflow's repository, so
+`job_workflow_ref` names this repo, and a rename of this repo needs
+`scripts/identity.sh apply lab-deploy` before its first deploy. The token's
+folder is the calling repository's name, so renaming an app repo means
+renaming its folder in lab-deploy-tokens too. Infisical's free plan has no path-scoped grants,
 so the identity may read the whole project; what a run reads is fixed by this
 workflow, which reads only its own repository's folder and which no other repo
 can change. A new lab app needs only its token in `/<repo>`.
@@ -173,7 +178,7 @@ inside that job, so no developer, session or machine can mint one.
 
 - **Asking for a review.** Anyone with write here may dispatch it; only the
   job can post:
-  `gh workflow run pr-review.yml -R id4me-operations/delivery -f repo=<owner/repo> -f pr=<n>`.
+  `gh workflow run pr-review.yml -R id4me-operations/id4me-delivery -f repo=<owner/repo> -f pr=<n>`.
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
@@ -187,7 +192,11 @@ inside that job, so no developer, session or machine can mint one.
   `CLAUDE_CODE_OAUTH_TOKEN`. The identity id4me-operations-pr-reviewer
   (`scripts/identity.sh apply reviewer`) is a viewer of it and accepts only a
   GitHub OIDC token of a dispatch of this repo's pr-review.yml on main
-  (`repository`, `event_name`, `ref` and `job_workflow_ref` claims). The
+  (`repository_id`, `repository_owner_id`, `event_name`, `ref` and
+`job_workflow_ref` claims). The repository and the organisation are bound by
+id; GitHub's token carries no id for the workflow file's repository, so
+`job_workflow_ref` names this repo, and a rename of this repo or the
+organisation needs `scripts/identity.sh apply reviewer` before the next review. The
   apply also sets the repository variable `REVIEWER_IDENTITY_ID` the workflow
   reads. The job runs on `ubuntu-latest`, so the key exists only in a
   throwaway VM.
@@ -200,11 +209,11 @@ check job whose self-hosted runner GitHub lost, when the job is on the
 caller's allow-list. A repo calls them at `main`:
 
 ```yaml
-    uses: id4me-operations/delivery/.github/workflows/riskelle.yml@main
+    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main
 ```
 
 ```yaml
-      - uses: id4me-operations/delivery/actions/rerun-lost@main
+      - uses: id4me-operations/id4me-delivery/actions/rerun-lost@main
         with:
           jobs: check
 ```
