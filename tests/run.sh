@@ -42,6 +42,7 @@ need "main allows a merge method other than merge or squash" jq -e '.rules[] | s
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
 never "a workflow applies a ruleset" grep -rq 'rulesets.sh apply' "$root/.github"
+never "a workflow runs on pull_request_target or workflow_run" grep -rqE 'pull_request_target|workflow_run' "$root/.github"
 never "a workflow holds a GitHub App key" grep -rqiE 'app_key|private.key' "$root/.github"
 need "lab-deploy.yml deploys off a push to main" grep -qF "github.event_name != 'push' || github.ref != 'refs/heads/main'" "$root/.github/workflows/lab-deploy.yml"
 never "lab-deploy.yml deploys a tag" grep -q 'refs/tags' "$root/.github/workflows/lab-deploy.yml"

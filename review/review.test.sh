@@ -44,6 +44,7 @@ esac
 EOF
   cat >"$T/bin/claude" <<'EOF'
 echo "claude $*" >>"$STUB/calls"
+if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
 for f in pr.json pr.diff criteria.md REVIEW.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
 if [ -e "$STUB/fail" ]; then
   echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid bearer token"}'
@@ -73,6 +74,7 @@ grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as struc
 [ "$(jq -r '.state + " " + .context' "$T/status.json" 2>/dev/null)" = "success id4me-reviewer/approved" ] &&
   pass "accept sets id4me-reviewer/approved=success" || bad "no approved status"
 [ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] && pass "the status is on the reviewed head" || bad "status not on the head: $(cat "$T/status.sha" 2>/dev/null)"
+[ ! -e "$T/reviewer_token" ] && pass "the reviewer runs without the installation token" || bad "the installation token reached the reviewer's environment"
 [ "$(jq -r .target_url "$T/status.json" 2>/dev/null)" = "https://github.com/o/r/pull/7" ] && pass "the status links the PR" || bad "status target_url: $(jq -r .target_url "$T/status.json" 2>/dev/null)"
 teardown
 

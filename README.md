@@ -26,6 +26,35 @@ protection/                   branch protection of the id4me-services repos' mai
 tests/run.sh                  offline checks against a fake gh, run by ci.yml
 ```
 
+## GitHub organisations
+
+The model the owner accepted on 2026-12-11: id4me-operations owns id4me's
+GitHub tooling, which is the id4me-reviewer, id4me-agent and satelle Apps and
+this repo. Every other organisation, id4me-services today, uses that tooling
+and owns none of it. This repo is public so that other organisations can call
+its workflows and actions; it holds no secret.
+
+Adding an organisation:
+
+1. Install the three Apps on it, for all repositories, from their public pages
+   (https://github.com/apps/id4me-reviewer, https://github.com/apps/id4me-agent,
+   https://github.com/apps/satelle) or the dashboard's Apps page.
+2. Add the organisation to the Terraform in id4me-platform/github
+   (sto_5a0be8c6) and apply it.
+
+Nothing else is per organisation: the reviewer reviews any repo its App is
+installed on, dispatched from this repo's pr-review.yml.
+
+Done once, not per organisation:
+
+- the reviewer's Infisical identity, `scripts/identity.sh apply reviewer`,
+  which also sets the repository variable `REVIEWER_IDENTITY_ID`;
+- the lab deploy's Infisical identity, `scripts/identity.sh apply lab-deploy`;
+- this repo public, with every outside contributor's fork pull request
+  needing approval before its workflows run;
+- each App owned by id4me-operations: `gh api apps/<slug> --jq .owner.login`
+  answers who owns each one now.
+
 ## The rulesets
 
 `rulesets/<name>.json` is the body of GitHub's repository ruleset API. Each
