@@ -420,8 +420,8 @@ class AgentAppTest(unittest.TestCase):
     def test_check_reads_the_live_rules_of_each_default_branch_and_refuses_a_status_pinned_to_the_agent(self):
         self.home()
         live = {"apps/id4me-agent": {"id": APP_ID, "owner": {"login": "id4me-services"}, "permissions": dict(app.PERMISSIONS)},
-                "orgs/id4me-operations/repos?per_page=100": [{"name": "dashboard", "default_branch": "main"},
-                                                             {"name": "old", "default_branch": "main", "archived": True}]}
+                "orgs/id4me-operations/repos?per_page=100&page=1": [{"name": "dashboard", "default_branch": "main"},
+                                                                    {"name": "old", "default_branch": "main", "archived": True}]}
         pinned = lambda pin: [{"type": "required_status_checks", "parameters": {"required_status_checks": [
             {"context": "id4me-reviewer/approved", "integration_id": pin}]}}]
         asked = []
@@ -441,6 +441,19 @@ class AgentAppTest(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(1, app.main(["check"]))
             self.assertIn("id4me-operations/dashboard main is pinned to id4me-agent", out.getvalue())
+            del live["repos/id4me-operations/dashboard/rules/branches/main"]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, app.main(["check"]))
+            self.assertIn("note: gh could not read the rules of id4me-operations/dashboard main", out.getvalue())
+
+    def test_check_reads_every_page_of_an_organisations_repositories(self):
+        pages = {f"orgs/id4me-operations/repos?per_page=2&page={n}": rows for n, rows in
+                 ((1, [{"name": "a"}, {"name": "b"}]), (2, [{"name": "c"}, {"name": "d"}]), (3, [{"name": "e"}]))}
+        with mock.patch.object(app, "gh_read", pages.get):
+            self.assertEqual(["a", "b", "c", "d", "e"], [r["name"] for r in app.org_repos("id4me-operations", 2)])
+        with mock.patch.object(app, "gh_read", lambda path: None):
+            self.assertIsNone(app.org_repos("id4me-operations"))
 
     def test_check_refuses_a_machine_set_up_whose_push_is_rewritten(self):
         self.home()

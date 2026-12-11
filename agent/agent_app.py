@@ -27,12 +27,13 @@ setup        points this machine's git at the helper for every repository whose 
 check        read-only: the live App holds no permission beyond its manifest and none that posts a status or a check or
              administers an organisation, is owned by OWNER, and no required status on the default branch of a
              repository of an id4me organisation is pinned to it; on a machine set up for an organisation, a push
-             there goes over https through the helper. A note, exit 0, while the App does not exist.
+             there goes over https through the helper. A note, exit 0, while the App does not exist; a note for each
+             organisation or repository whose rules gh cannot read.
 
 The id4me organisations are ID4ME_AGENT_ORGS, comma separated (default id4me-operations,id4me-platform,id4me-services).
 
 ID4ME_AGENT_TOKEN_COMMAND, when set, is a command that prints {"token", "expires_at"} for the repository given as its
-last argument (<org>/<repo>), and replaces the Infisical key: the seam for tokens vended by satelle.dev. infisical runs
+last argument (<org>/<repo>), and replaces the Infisical key: the seam for tokens a service vends. infisical runs
 with this process's environment, so a machine identity's INFISICAL_TOKEN serves a box.
 """
 import base64
@@ -383,6 +384,19 @@ def cmd_setup(args):
     return 0
 
 
+def org_repos(org, page_size=100):
+    out = []
+    page = 1
+    while True:
+        got = gh_read(f"orgs/{org}/repos?per_page={page_size}&page={page}")
+        if not isinstance(got, list):
+            return None
+        out += got
+        if len(got) < page_size:
+            return out
+        page += 1
+
+
 def set_up_for(org):
     key = f"includeIf.hasconfig:remote.*.url:https://github.com/{org}/**.path"
     code, out, _ = run(["git", "config", "--global", "--get", key])
@@ -405,16 +419,23 @@ def cmd_check(args):
         print(f"{NAME}: the App does not exist yet, or gh cannot read it: its owner creates it (agent_app.py create)")
         return 0
     problems = separation_problems(app)
+    unread = []
     for org in orgs():
-        repos = gh_read(f"orgs/{org}/repos?per_page=100")
-        for repo in repos if isinstance(repos, list) else []:
+        repos = org_repos(org)
+        if repos is None:
+            unread.append(f"the repositories of {org}")
+        for repo in repos or []:
             if repo.get("archived") or not repo.get("default_branch"):
                 continue
             rules = gh_read(f"repos/{org}/{repo['name']}/rules/branches/{urllib.parse.quote(repo['default_branch'])}")
-            if isinstance(rules, list):
-                problems += separation_problems({"id": app.get("id")}, {"name": f"{org}/{repo['name']} {repo['default_branch']}", "rules": rules})
+            if not isinstance(rules, list):
+                unread.append(f"the rules of {org}/{repo['name']} {repo['default_branch']}")
+                continue
+            problems += separation_problems({"id": app.get("id")}, {"name": f"{org}/{repo['name']} {repo['default_branch']}", "rules": rules})
         if set_up_for(org):
             problems += route_problems(org)
+    for u in unread:
+        print(f"{NAME}: note: gh could not read {u}, so it is not checked")
     for p in problems:
         print(f"{NAME}: {p}")
     if problems:
