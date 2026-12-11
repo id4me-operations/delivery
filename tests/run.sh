@@ -16,7 +16,7 @@ if command -v shellcheck >/dev/null; then
   need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh
   need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh
 fi
-if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/review"/*.sh "$root/actions" "$root/agent"; then
+if grep -rnIE --exclude-dir=__pycache__ '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/review"/*.sh "$root/actions" "$root/agent"; then
   bad "a file carries a comment"
 else
   ok
@@ -24,7 +24,7 @@ fi
 
 public_refs() {
   local found=1
-  grep -rnIE --exclude-dir=.git \
+  grep -rnIE --exclude-dir=.git --exclude-dir=__pycache__ \
     -e '[A-Za-z0-9._%+-]+[@][A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.][A-Za-z]{2,}' \
     -e '\b(sto|tas|req|exe)[_][0-9a-f]{8}\b' \
     -e '\bI[D]-[0-9]+\b' \
@@ -47,6 +47,7 @@ for s in "someone""@example.org" "sto""_0123abcd" "I""D-42" "x.azurecr""."io "ag
 done
 printf '"X-GitHub-Api-Version": "%s"\n' "2022""-11-28" >"$probe/f"
 never "the public check refuses the GitHub API version a request pins" public_refs "$probe"
+never "a compiled Python file is tracked" git -C "$root" ls-files --error-unmatch '*.pyc'
 rm -rf "$probe"
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
@@ -64,7 +65,7 @@ need "pr-review.yml does not read the reviewer identity from the repository vari
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
 
-if out=$(python3 -m unittest discover -s "$root/agent" 2>&1); then ok; else bad "agent tests: $out"; fi
+if out=$(PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$root/agent" 2>&1); then ok; else bad "agent tests: $out"; fi
 
 for t in "$root"/tests/*.test.sh "$root"/review/*.test.sh "$root"/actions/*/*.test.sh; do
   [ -e "$t" ] || continue
