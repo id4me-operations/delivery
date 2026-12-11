@@ -52,7 +52,7 @@ why() {
 }
 st=0
 schema='{"type":"object","properties":{"decision":{"type":"string","enum":["accept","reject"]},"notes":{"type":"string"}},"required":["decision","notes"],"additionalProperties":false}'
-raw=$(cd "$work" && env -u GH_TOKEN -u GITHUB_TOKEN "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
+raw=$(cd "$work" && env -u GH_TOKEN -u GITHUB_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_TOKEN "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
   --output-format json --allowedTools "Read,Grep,Glob" --model "${REVIEW_MODEL:-claude-opus-5-5}" \
   --json-schema "$schema" </dev/null 2>"$work/reviewer.err") || st=$?
 if [ "$st" -ne 0 ]; then

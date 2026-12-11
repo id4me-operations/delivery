@@ -11,7 +11,7 @@ HEAD2=2222222222222222222222222222222222222222
 setup() {
   T=$(mktemp -d)
   mkdir -p "$T/bin"
-  export STUB="$T" PATH="$T/bin:$PATH" GH_TOKEN=stub-token
+  export STUB="$T" PATH="$T/bin:$PATH" GH_TOKEN=stub-token ACTIONS_ID_TOKEN_REQUEST_TOKEN=stub-oidc ACTIONS_ID_TOKEN_REQUEST_URL=https://oidc.test ACTIONS_RUNTIME_TOKEN=stub-runtime
   printf '%s' "$1" >"$T/verdict"
   echo open >"$T/state"
   echo "$HEAD1" >"$T/head"
@@ -46,7 +46,7 @@ EOF
   cat >"$T/bin/claude" <<'EOF'
 #!/usr/bin/env bash
 echo "claude $*" >>"$STUB/calls"
-if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
+if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
 for f in pr.json pr.diff criteria.md REVIEW.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
 if [ -e "$STUB/fail" ]; then
   echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid bearer token"}'
@@ -76,7 +76,7 @@ grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as struc
 [ "$(jq -r '.state + " " + .context' "$T/status.json" 2>/dev/null)" = "success id4me-reviewer/approved" ] &&
   pass "accept sets id4me-reviewer/approved=success" || bad "no approved status"
 [ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] && pass "the status is on the reviewed head" || bad "status not on the head: $(cat "$T/status.sha" 2>/dev/null)"
-[ ! -e "$T/reviewer_token" ] && pass "the reviewer runs without the installation token" || bad "the installation token reached the reviewer's environment"
+[ ! -e "$T/reviewer_token" ] && pass "the reviewer runs without the installation token or the job's OIDC and runtime tokens" || bad "a token reached the reviewer's environment"
 [ "$(jq -r .target_url "$T/status.json" 2>/dev/null)" = "https://github.com/o/r/pull/7" ] && pass "the status links the PR" || bad "status target_url: $(jq -r .target_url "$T/status.json" 2>/dev/null)"
 teardown
 
