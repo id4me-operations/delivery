@@ -2,10 +2,6 @@
 set -euo pipefail
 : "${FAKE:?FAKE not set}"
 printf '%s\n' "$*" >>"$FAKE/calls"
-if [ "$1" = repo ] && [ "$2" = clone ]; then
-  mkdir -p "$4"
-  exit 0
-fi
 [ "$1" = api ] || { echo "fake gh: $1 is not faked" >&2; exit 1; }
 shift
 method=GET

@@ -3,25 +3,19 @@
 The id4me-operations GitHub organisation's protection: the rules every repo
 here runs under, declared as code and changed only by a pull request to this
 repo. The factory that drives these repos (id4me.operations.factory) explains
-the organisation and its levels in `docs/id4me-operations-org.md`.
+the organisation in `docs/id4me-operations-org.md`.
 
 ## What is here
 
 ```
 rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
-scripts/rulesets.sh           check (read-only) or apply the rulesets
-scripts/risk-approval.sh      post id4me-operations/risk-approval on open pull requests
-scripts/identity.sh           the Infisical OIDC identities, guard and lab (plan or apply)
-scripts/app-token.sh          a guard App installation token, from its id and key
-scripts/ci-token.sh           the same, in a job, with the key read from Infisical by OIDC
-scripts/lib.sh                shared: org, Infisical OIDC login and secret read, masking
+scripts/rulesets.sh           check (read-only) or apply the rulesets, from a person's terminal
+scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
+scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
-.github/workflows/apply.yml   applies rulesets/ when main changes them
-.github/workflows/drift.yml   daily: fails when GitHub differs from rulesets/
-.github/workflows/risk-approval.yml   hourly and on dispatch: the risk approval status
-.github/workflows/lab-deploy.yml      reusable: a repo's v* tag builds, pushes and deploys its lab app
-tests/run.sh                  offline checks against fakes, run by ci.yml
+.github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
+tests/run.sh                  offline checks against a fake gh, run by ci.yml
 ```
 
 ## The rulesets
@@ -34,58 +28,35 @@ tests/run.sh                  offline checks against fakes, run by ci.yml
   other source can satisfy it:
   - `check`, the repo's own CI (GitHub Actions, 15368);
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
-    (id4me-reviewer, 5485746), required on every pull request;
-  - `id4me-operations/risk-approval` (the guard App, id4me-operations-guard);
+    (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
+    approval required;
 - no bypass actors, so an org owner is held to it too.
 
-`release-tags` refuses moving or deleting a `v*` tag, so a released tag
-always names the commit that was deployed.
+`release-tags` refuses moving or deleting a `v*` tag.
+
+No App and no workflow sets these rules: an App takes part in the pipeline and
+never sets its requirements. An org admin applies them with their own login,
+from a terminal, after the pull request that changes them merges:
 
 ```
+gh auth refresh -h github.com -s admin:org
 scripts/rulesets.sh check   # read-only; one line per difference, exit 1
-scripts/rulesets.sh apply   # only from this repo's main in Actions, or a typed confirmation on a terminal
+scripts/rulesets.sh apply   # refused in a workflow; asks for the org's name typed back
 ```
 
-`apply.yml` runs apply when a merge to main changes `rulesets/`, as the
-guard App, and then checks. `drift.yml` checks daily. Changing a ruleset is a
-pull request here; nothing else changes it.
-
-## The risk approval
-
-riskelle scores every open pull request's head (the rules come from its base
-branch). Low is success. High or Medium is success only when a member of the
-org's `approvers` team, other than the pull request's author, has approved
-that exact head; a later push or a later request for changes withdraws it.
-The status is posted as the guard App, from a job that runs only on this
-repo's main, so a pull request elsewhere cannot post it for itself.
-
-`risk-approval.yml` runs hourly over every open pull request, and on
-dispatch for one:
-
-```
-gh workflow run risk-approval.yml -R id4me-operations/delivery -f repo=<repo> -f pr=<n>
-```
-
-## The guard App and its key
-
-id4me-operations-guard is a GitHub App owned by the organisation: commit
-statuses write, contents and pull requests read, organization administration
-write (rulesets) and members read (the approvers team). Its id and private key
-are `GUARD_APP_ID` and `GUARD_APP_KEY` in Infisical project
-id4me-operations-guard, Production. The only identity that reads them,
-id4me-operations-guard-ci, logs in with a GitHub OIDC token bound to this
-repo's main (`scripts/identity.sh apply guard`). No person or agent holds
-an installation token of it.
+`check` is the drift check; the factory's doctor runs the same comparison
+read-only. A job's own token cannot read the org's rulesets, so no scheduled
+job here checks them.
 
 ## Lab deploys
 
-A lab app repo's release workflow calls the reusable deploy on its `v*`
-tags:
+A lab app repo deploys on a push to its main, that is, the merge of an
+approved pull request:
 
 ```yaml
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 jobs:
   deploy:
     permissions:
@@ -96,19 +67,22 @@ jobs:
       app: <lab app>
 ```
 
-It refuses a tag whose commit is not on main, builds the image before it
+It refuses any run that is not a push to main, builds the image before it
 holds any token, reads the app's lab deploy token from Infisical project
 lab-deploy-tokens, Production, `/<repo>` (the calling repository's name),
-pushes the image to the lab registry and runs `lab deploy`.
+pushes the image to the lab registry tagged with the commit and runs
+`lab deploy`. Tags do not deploy: an agent can create a tag, so a tag
+deploy could ship a commit nobody approved, while a commit reaches main only
+through the ruleset.
 
 One Infisical identity, id4me-operations-lab-deploy (`scripts/identity.sh
-apply lab`), serves every lab app. It accepts only a GitHub OIDC token of a
-tag run of an id4me-operations repository whose job is this workflow on this
-repo's main (`repository_owner`, `ref_type` and `job_workflow_ref`
-claims). Infisical's free plan has no path-scoped grants, so the identity may
-read the whole project; what a run reads is fixed by this workflow, which
-reads only its own repository's folder and which no other repo can change. A
-new lab app needs only its token in `/<repo>`.
+apply`), serves every lab app. It accepts only a GitHub OIDC token of a push
+to main of an id4me-operations repository whose job is this workflow on this
+repo's main (`repository_owner`, `event_name`, `ref`, `ref_type` and
+`job_workflow_ref` claims). Infisical's free plan has no path-scoped grants,
+so the identity may read the whole project; what a run reads is fixed by this
+workflow, which reads only its own repository's folder and which no other repo
+can change. A new lab app needs only its token in `/<repo>`.
 
 ## Tests
 
@@ -118,6 +92,7 @@ tests/run.sh
 
 Offline, no credentials: every script is valid, executable and
 shellcheck-clean; no file carries a comment; the rulesets keep their
-invariants (no bypass, every required status pinned, the three statuses
-required); the workflows run on GitHub-hosted runners and only from main; and
-`rulesets.sh` and `risk-approval.sh` run against a fake `gh`.
+invariants (no bypass, both statuses required and pinned); no workflow applies
+a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
+lab deploy runs only on a push to main; and `rulesets.sh` runs against a
+fake `gh`.

@@ -52,10 +52,6 @@
           {
             "context": "id4me-reviewer/approved",
             "integration_id": 5485746
-          },
-          {
-            "context": "id4me-operations/risk-approval",
-            "integration_id": "GUARD_APP_ID"
           }
         ]
       }

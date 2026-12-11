@@ -1,2 +1,0 @@
-#!/usr/bin/env bash
-printf '{"level":"%s","total":42}\n' "${FAKE_LEVEL:?}"

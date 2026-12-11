@@ -61,15 +61,11 @@ check() {
 }
 
 apply() {
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    [ "${GITHUB_REPOSITORY:-}" = "$ORG/delivery" ] && [ "${GITHUB_REF:-}" = refs/heads/main ] ||
-      { echo "apply runs in Actions only from $ORG/delivery on main" >&2; exit 2; }
-  else
-    [ -t 0 ] && [ -t 1 ] || { echo "apply outside Actions needs an interactive terminal" >&2; exit 2; }
-    local answer
-    read -r -p "Type $ORG to apply every ruleset in rulesets/: " answer
-    [ "$answer" = "$ORG" ] || { echo "not applied" >&2; exit 2; }
-  fi
+  [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply is a person's step: an org admin runs it from their own terminal, never a workflow" >&2; exit 2; }
+  [ -t 0 ] && [ -t 1 ] || { echo "apply needs an interactive terminal" >&2; exit 2; }
+  local answer
+  read -r -p "Type $ORG to apply every ruleset in rulesets/ to it: " answer
+  [ "$answer" = "$ORG" ] || { echo "not applied" >&2; exit 2; }
   local decl name id
   for decl in "$dir"/*.json; do
     name=$(jq -er .name "$decl")

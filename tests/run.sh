@@ -31,18 +31,19 @@ main="$root/rulesets/main.json"
 for t in deletion non_fast_forward pull_request required_status_checks; do
   need "main has no $t rule" jq -e --arg t "$t" '[.rules[].type] | index($t)' "$main"
 done
-need "main's required statuses are not all pinned to an app" jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | .integration_id | numbers] | length == 3' "$main"
-for c in check id4me-reviewer/approved id4me-operations/risk-approval; do
+need "main's required statuses are not all pinned to an app" jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | .integration_id | numbers] | length == 2' "$main"
+for c in check id4me-reviewer/approved; do
   need "main does not require $c" jq -e --arg c "$c" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index($c)' "$main"
 done
 need "id4me-reviewer/approved is not pinned to the id4me-reviewer app" jq -e '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "id4me-reviewer/approved") | .integration_id == 5485746' "$main"
 need "main allows a merge method other than merge or squash" jq -e '.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods == ["merge","squash"]' "$main"
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
-for w in apply drift risk-approval; do
-  need "$w.yml runs off main" grep -q "if: github.ref == 'refs/heads/main'" "$root/.github/workflows/$w.yml"
-done
-need "lab-deploy.yml deploys a tag not on main" grep -q 'merge-base --is-ancestor' "$root/.github/workflows/lab-deploy.yml"
+never "a workflow applies a ruleset" grep -rq 'rulesets.sh apply' "$root/.github"
+never "a workflow holds a GitHub App key" grep -rqiE 'app_key|private.key' "$root/.github"
+need "lab-deploy.yml deploys off a push to main" grep -qF "github.event_name != 'push' || github.ref != 'refs/heads/main'" "$root/.github/workflows/lab-deploy.yml"
+never "lab-deploy.yml deploys a tag" grep -q 'refs/tags' "$root/.github/workflows/lab-deploy.yml"
+need "the lab identity accepts more than a push to main" grep -q 'event_name: "push", ref: "refs/heads/main", ref_type: "branch"' "$root/scripts/identity.sh"
 
 for t in "$root"/tests/*.test.sh; do
   if out=$("$t" 2>&1); then ok; else bad "$(basename "$t"): $out"; fi

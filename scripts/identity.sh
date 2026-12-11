@@ -2,9 +2,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
+INFISICAL_API="${INFISICAL_API_URL:-https://app.infisical.com/api}"
 
 usage() {
-  echo "usage: $0 plan|apply guard|lab" >&2
+  echo "usage: $0 plan|apply" >&2
   exit 2
 }
 
@@ -18,26 +19,15 @@ api() {
     curl -fsS -K - -X "$method" "$INFISICAL_API$path" ${body:+-d "$body"}
 }
 
-[ $# -eq 2 ] || usage
-mode=$1 kind=$2
-case "$kind" in
-  guard)
-    : "${GUARD_PROJECT_ID:?GUARD_PROJECT_ID not set}"
-    name=id4me-operations-guard-ci
-    project=$GUARD_PROJECT_ID
-    audience=id4me-operations-guard
-    claims=$(jq -nc --arg o "$ORG" '{repository: ($o + "/delivery"), ref: "refs/heads/main", ref_type: "branch"}')
-    ;;
-  lab)
-    : "${LAB_DEPLOY_PROJECT_ID:?LAB_DEPLOY_PROJECT_ID not set}"
-    name=id4me-operations-lab-deploy
-    project=$LAB_DEPLOY_PROJECT_ID
-    audience=id4me-operations-lab-deploy
-    claims=$(jq -nc --arg o "$ORG" \
-      '{repository_owner: $o, ref_type: "tag", job_workflow_ref: ($o + "/delivery/.github/workflows/lab-deploy.yml@refs/heads/main")}')
-    ;;
-  *) usage ;;
-esac
+[ $# -eq 1 ] || usage
+mode=$1
+: "${LAB_DEPLOY_PROJECT_ID:?LAB_DEPLOY_PROJECT_ID not set}"
+name=id4me-operations-lab-deploy
+project=$LAB_DEPLOY_PROJECT_ID
+audience=id4me-operations-lab-deploy
+claims=$(jq -nc --arg o "$ORG" '{
+  repository_owner: $o, event_name: "push", ref: "refs/heads/main", ref_type: "branch",
+  job_workflow_ref: ($o + "/delivery/.github/workflows/lab-deploy.yml@refs/heads/main")}')
 
 oidc=$(jq -nc --arg a "$audience" --argjson c "$claims" '{
   oidcDiscoveryUrl: "https://token.actions.githubusercontent.com",
