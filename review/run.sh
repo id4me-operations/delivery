@@ -6,7 +6,7 @@ pr="${2:?usage: run.sh <owner/repo> <pr>}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 inf="${INFISICAL_API_URL:-https://app.infisical.com/api}"
 identity="${REVIEWER_IDENTITY_ID:?REVIEWER_IDENTITY_ID not set: the repository variable scripts/identity.sh apply reviewer sets}"
-project="${REVIEWER_PROJECT_ID:?REVIEWER_PROJECT_ID not set}"
+project="${REVIEWER_PROJECT_ID:?REVIEWER_PROJECT_ID not set: the repository variable scripts/identity.sh apply reviewer sets}"
 audience="${REVIEWER_OIDC_AUDIENCE:-id4me-operations-pr-reviewer}"
 : "${ACTIONS_ID_TOKEN_REQUEST_URL:?no OIDC token available: the job needs permissions: id-token: write}"
 
