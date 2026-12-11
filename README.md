@@ -181,9 +181,10 @@ LAB_DEPLOY_PROJECT_ID=<lab-deploy-tokens project> scripts/lab-token.sh retire <f
 `store` creates a deploy-scoped token for the lab app (`lab tokens create
 <app> --scope deploy --name github-deploy`), creates `/<repo>` in the
 Production environment when it is missing and sets `LAB_API_TOKEN` there.
-The token passes through a mode-600 file in a private temporary directory,
-removed on exit; it is never on a command line and never printed. If it
-cannot be stored, the new token is revoked. `retire` removes
+The token stays in the script's memory and reaches infisical through a pipe
+(`LAB_API_TOKEN=@/dev/fd/3`): it is never written to a file, never on a
+command line and never printed. If it cannot be stored, the new token is
+revoked. `retire` removes
 `LAB_API_TOKEN` and the folder `/<folder>`, as after a repo rename. Once
 lab trusts GitHub's OIDC token directly, the stored token goes away.
 
@@ -250,4 +251,4 @@ a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
 from main; `rulesets.sh` runs against a fake `gh`; `identity.sh` runs against
 a fake Infisical and `gh`; `lab-token.sh` runs against a fake `lab` and
-`infisical` and keeps the token off every command line and out of its output; and the review and rerun-lost tests pass.
+`infisical` and keeps the token out of every file, command line and output; and the review and rerun-lost tests pass.
