@@ -1,0 +1,29 @@
+name: id4me rerun lost runner
+description: >-
+  Re-runs, once, each failed PR check job whose self-hosted runner GitHub lost
+  ("The self-hosted runner lost communication with the server"), when the job
+  is on the caller's allow-list. Ordinary failures, release and deploy jobs,
+  and second attempts are never re-run. Call it from a workflow_run workflow.
+inputs:
+  jobs:
+    description: Comma-separated names of the jobs that may be re-run (e.g. "check"). Keep release and deploy jobs off it.
+    required: true
+  github-token:
+    description: Token with actions write and checks read on the repository.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Re-run jobs that lost their runner
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        EVENT: ${{ github.event.workflow_run.event }}
+        ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        JOBS: ${{ inputs.jobs }}
+      run: |
+        if [ "$CONCLUSION" != failure ]; then echo "rerun-lost: run $RUN_ID concluded $CONCLUSION; nothing to do"; exit 0; fi
+        "$GITHUB_ACTION_PATH/rerun-lost.sh" "$REPO" "$RUN_ID" "$EVENT" "$ATTEMPT" "$JOBS"
