@@ -1,19 +1,55 @@
 # delivery
 
-The id4me-operations GitHub organisation's protection: the rules every repo
-here runs under, declared as code and changed only by a pull request to this
-repo. The factory that drives these repos (id4me.operations.factory) explains
+The id4me-operations GitHub organisation's shared tooling. The rules every
+repo here runs under are declared in id4me-platform/github's Terraform (The
+rulesets, below). This repo runs id4me's AI reviewer, the id4me-reviewer App, for every repo
+in id4me-operations and id4me-services, and holds the shared workflows the
+id4me-services repos use. Those moved here from
+id4me-services/id4me-delivery at 9f4d406, which is archived. The factory that drives these repos (id4me.operations.factory) explains
 the organisation in `docs/id4me-operations-org.md`.
 
 ## What is here
 
 ```
-scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
+scripts/identity.sh           the Infisical OIDC identities of the lab deploy and the reviewer (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
+.github/workflows/pr-review.yml    dispatched: the AI review of one pull request, posted as id4me-reviewer
+.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
+review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
+actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
 tests/run.sh                  offline checks, run by ci.yml
 ```
+
+## GitHub organisations
+
+The model the owner accepted on 2026-12-11: id4me-operations owns id4me's
+GitHub tooling, which is the id4me-reviewer, id4me-agent and satelle Apps and
+this repo. Every other organisation, id4me-services today, uses that tooling
+and owns none of it. This repo is public so that other organisations can call
+its workflows and actions; it holds no secret.
+
+Adding an organisation:
+
+1. Install the three Apps on it, for all repositories, from their public pages
+   (https://github.com/apps/id4me-reviewer, https://github.com/apps/id4me-agent,
+   https://github.com/apps/satelle) or the dashboard's Apps page.
+2. Add the organisation to the Terraform in id4me-platform/github
+   (sto_5a0be8c6) and apply it.
+
+Nothing else is per organisation: the reviewer reviews any repo its App is
+installed on, dispatched from this repo's pr-review.yml.
+
+Done once, not per organisation:
+
+- the reviewer's Infisical identity, `scripts/identity.sh apply reviewer`,
+  which also sets the repository variable `REVIEWER_IDENTITY_ID`;
+- the lab deploy's Infisical identity, `scripts/identity.sh apply lab-deploy`;
+- this repo public, with every outside contributor's fork pull request
+  needing approval before its workflows run;
+- each App owned by id4me-operations: `gh api apps/<slug> --jq .owner.login`
+  answers who owns each one now.
 
 ## The rulesets
 
@@ -54,13 +90,58 @@ deploy could ship a commit nobody approved, while a commit reaches main only
 through the ruleset.
 
 One Infisical identity, id4me-operations-lab-deploy (`scripts/identity.sh
-apply`), serves every lab app. It accepts only a GitHub OIDC token of a push
+apply lab-deploy`), serves every lab app. It accepts only a GitHub OIDC token of a push
 to main of an id4me-operations repository whose job is this workflow on this
 repo's main (`repository_owner`, `event_name`, `ref`, `ref_type` and
 `job_workflow_ref` claims). Infisical's free plan has no path-scoped grants,
 so the identity may read the whole project; what a run reads is fixed by this
 workflow, which reads only its own repository's folder and which no other repo
 can change. A new lab app needs only its token in `/<repo>`.
+
+## The AI reviewer (`pr-review.yml`, `review/`)
+
+The id4me-reviewer App (id 5485746, owned by id4me-operations) is the only
+approver of an id4me-operations repo and the approver id4me-services pins.
+Its approval is posted by one job, after an independent review that runs
+inside that job, so no developer, session or machine can mint one.
+
+- **Asking for a review.** Anyone with write here may dispatch it; only the
+  job can post:
+  `gh workflow run pr-review.yml -R id4me-operations/delivery -f repo=<owner/repo> -f pr=<n>`.
+- **What it reviews.** The PR's title, body and diff, against
+  `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
+  base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
+  with read-only tools on copies of those files (`review/prompt.md`).
+- **What it posts.** APPROVE, or REQUEST_CHANGES with the notes, pinned to the
+  head it reviewed, and with an APPROVE the status `id4me-reviewer/approved`
+  on that head. Nothing when the verdict is unreadable, the head moved, or
+  anything fails.
+- **Where the key lives.** Infisical project id4me-delivery-reviewer, `ci:/`:
+  `ID4ME_REVIEWER_APP_ID`, `ID4ME_REVIEWER_APP_KEY` and
+  `CLAUDE_CODE_OAUTH_TOKEN`. The identity id4me-operations-pr-reviewer
+  (`scripts/identity.sh apply reviewer`) is a viewer of it and accepts only a
+  GitHub OIDC token of a dispatch of this repo's pr-review.yml on main
+  (`repository`, `event_name`, `ref` and `job_workflow_ref` claims). The
+  apply also sets the repository variable `REVIEWER_IDENTITY_ID` the workflow
+  reads. The job runs on `ubuntu-latest`, so the key exists only in a
+  throwaway VM.
+
+## For the id4me-services repos
+
+`riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
+status, always `success`. `actions/rerun-lost` re-runs, once, a failed PR
+check job whose self-hosted runner GitHub lost, when the job is on the
+caller's allow-list. A repo calls them at `main`:
+
+```yaml
+    uses: id4me-operations/delivery/.github/workflows/riskelle.yml@main
+```
+
+```yaml
+      - uses: id4me-operations/delivery/actions/rerun-lost@main
+        with:
+          jobs: check
+```
 
 ## Tests
 
@@ -71,4 +152,6 @@ tests/run.sh
 Offline, no credentials: every script is valid, executable and
 shellcheck-clean; no file carries a comment; no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
-lab deploy runs only on a push to main.
+lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
+from main; `identity.sh` runs against a fake Infisical and `gh`; and the
+review and rerun-lost tests pass.

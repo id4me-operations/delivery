@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fail=0
+pass() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+HEAD1=1111111111111111111111111111111111111111
+HEAD2=2222222222222222222222222222222222222222
+
+setup() {
+  T=$(mktemp -d)
+  mkdir -p "$T/bin"
+  export STUB="$T" PATH="$T/bin:$PATH" GH_TOKEN=stub-token ACTIONS_ID_TOKEN_REQUEST_TOKEN=stub-oidc ACTIONS_ID_TOKEN_REQUEST_URL=https://oidc.test ACTIONS_RUNTIME_TOKEN=stub-runtime
+  printf '%s' "$1" >"$T/verdict"
+  echo open >"$T/state"
+  echo "$HEAD1" >"$T/head"
+  echo "$HEAD1" >"$T/head_after"
+  echo '[]' >"$T/reviews.json"
+  echo '[]' >"$T/statuses.json"
+  : >"$T/calls"
+  cat >"$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >>"$STUB/calls"
+args="$*"
+pr() { jq -n --arg s "$(cat "$STUB/state")" --arg h "$1" \
+  '{state:$s, number:7, title:"t", body:"b", user:{login:"dev"}, base:{ref:"main", repo:{full_name:"o/r"}}, head:{sha:$h}}'; }
+case "$args" in
+  *"-X POST repos/o/r/statuses/"*)
+    [ -e "$STUB/status_fail" ] && { echo "HTTP 403" >&2; exit 1; }
+    cat >"$STUB/status.json"
+    echo "$args" | grep -oE 'statuses/[0-9a-f]+' >"$STUB/status.sha"
+    echo "set status $(jq -r .context "$STUB/status.json")=$(jq -r .state "$STUB/status.json")" ;;
+  *"-X POST repos/o/r/pulls/7/reviews"*)
+    cat >"$STUB/posted.json"
+    echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
+  *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
+  *"repos/o/r/commits/"*"/statuses"*) echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
+  *"application/vnd.github.diff"*) echo "diff --git a/x b/x" ;;
+  *"contents/REVIEW.md?ref=main"*) echo "repo rules" ;;
+  *"repos/o/r/pulls/7 -q .head.sha"*) cat "$STUB/head_after" ;;
+  *"repos/o/r/pulls/7"*) pr "$(cat "$STUB/head")" ;;
+  *) echo "stub gh: unexpected: $args" >&2; exit 9 ;;
+esac
+EOF
+  cat >"$T/bin/claude" <<'EOF'
+#!/usr/bin/env bash
+echo "claude $*" >>"$STUB/calls"
+if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
+for f in pr.json pr.diff criteria.md REVIEW.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
+if [ -e "$STUB/fail" ]; then
+  echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid bearer token"}'
+  exit 1
+fi
+v=$(cat "$STUB/verdict")
+if jq -e 'type == "object"' <<<"$v" >/dev/null 2>&1; then
+  jq -n --argjson so "$v" '{type: "result", subtype: "success", is_error: false, result: ($so | tostring), structured_output: $so}'
+else
+  jq -n --arg r "$v" '{type: "result", subtype: "success", is_error: false, result: $r}'
+fi
+EOF
+  chmod +x "$T/bin/gh" "$T/bin/claude"
+}
+teardown() { rm -rf "$T"; }
+run() { "$HERE/review.sh" "${1:-o/r}" "${2:-7}" >"$T/out" 2>&1; echo $?; }
+
+setup '{"decision": "accept", "notes": "FOLLOW-UP: tidy x"}'
+st=$(run)
+[ "$st" -eq 0 ] && pass "accept exits 0" || bad "accept exit $st: $(cat "$T/out")"
+[ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "accept posts APPROVE" || bad "accept did not post APPROVE"
+[ "$(jq -r .commit_id "$T/posted.json" 2>/dev/null)" = "$HEAD1" ] && pass "pinned to the reviewed head" || bad "not pinned to the head"
+grep -q "FOLLOW-UP: tidy x" <<<"$(jq -r .body "$T/posted.json")" && pass "the notes are in the review" || bad "notes missing"
+grep -q "contents/REVIEW.md?ref=main" "$T/calls" && pass "REVIEW.md is read from the base branch" || bad "REVIEW.md not read from base"
+grep -q -- "--allowedTools Read,Grep,Glob" "$T/calls" && pass "the reviewer gets read-only tools" || bad "reviewer tools not read-only"
+grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as structured output" || bad "no --json-schema"
+[ "$(jq -r '.state + " " + .context' "$T/status.json" 2>/dev/null)" = "success id4me-reviewer/approved" ] &&
+  pass "accept sets id4me-reviewer/approved=success" || bad "no approved status"
+[ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] && pass "the status is on the reviewed head" || bad "status not on the head: $(cat "$T/status.sha" 2>/dev/null)"
+[ ! -e "$T/reviewer_token" ] && pass "the reviewer runs without the installation token or the job's OIDC and runtime tokens" || bad "a token reached the reviewer's environment"
+[ "$(jq -r .target_url "$T/status.json" 2>/dev/null)" = "https://github.com/o/r/pull/7" ] && pass "the status links the PR" || bad "status target_url: $(jq -r .target_url "$T/status.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+: >"$T/status_fail"
+st=$(run)
+[ "$st" -eq 4 ] && grep -q "could not set the id4me-reviewer/approved status" "$T/out" && pass "status failure: exit 4, said why" || bad "status failure: exit $st"
+teardown
+
+setup '{"decision": "reject", "notes": "secret in a.sh:3"}'
+st=$(run)
+[ "$st" -eq 3 ] && pass "reject exits 3" || bad "reject exit $st"
+[ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = REQUEST_CHANGES ] && pass "reject posts REQUEST_CHANGES" || bad "reject did not post REQUEST_CHANGES"
+[ -e "$T/status.json" ] && bad "reject set a status" || pass "reject sets no status"
+teardown
+
+setup 'I think it is probably fine.'
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "no verdict: nothing posted, non-zero exit" || bad "no verdict: exit $st, posted=$([ -e "$T/posted.json" ] && echo yes)"
+teardown
+
+setup '**Verdict: accept.** I recommend **accepting** this PR.'
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "prose verdict only: nothing posted" || bad "prose verdict: exit $st"
+teardown
+
+setup '{"decision": "approve", "notes": ""}'
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "unknown decision value: nothing posted" || bad "unknown decision: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+: >"$T/fail"
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "reviewer failure: nothing posted" || bad "reviewer failure: exit $st"
+grep -q "subtype=error_during_execution is_error=true" "$T/out" && grep -q "reviewer said: Invalid bearer token" "$T/out" &&
+  pass "reviewer failure: the reason is in the log" || bad "reason missing: $(cat "$T/out")"
+grep -q "stub-token" "$T/out" && bad "an environment value reached the log" || pass "no environment value in the log"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "$HEAD2" >"$T/head_after"
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "head moved: nothing posted" || bad "head moved: exit $st, posted=$([ -e "$T/posted.json" ] && echo yes)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo '[{"context":"id4me-reviewer/approved","state":"success","creator":{"login":"id4me-reviewer[bot]"}}]' >"$T/statuses.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "already reviewed: no second review, no reviewer run" || bad "already reviewed: exit $st"
+[ "$(cat "$T/statuses.read" 2>/dev/null)" = "commits/$HEAD1" ] && pass "already reviewed: the status is read on the head" || bad "statuses read on: $(cat "$T/statuses.read" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] &&
+  pass "merge-moved approval without the status: the head is reviewed and approved" || bad "merge-moved approval: exit $st: $(cat "$T/out")"
+[ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] && pass "merge-moved approval: the status is set on the head" || bad "merge-moved: status on $(cat "$T/status.sha" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo '[{"context":"id4me-reviewer/approved","state":"success","creator":{"login":"dev"}}]' >"$T/statuses.json"
+st=$(run)
+[ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ -e "$T/posted.json" ] && pass "a status not set by the bot: the head is reviewed" || bad "foreign status: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "changes requested at the head: no second review" || bad "changes requested: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo closed >"$T/state"
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && pass "closed PR: not reviewed" || bad "closed PR: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+st=$(run 'o/r;rm -rf /' 7); [ "$st" -eq 2 ] && pass "bad repo refused" || bad "bad repo: exit $st"
+st=$(run o/r '7 --x'); [ "$st" -eq 2 ] && pass "bad PR number refused" || bad "bad PR: exit $st"
+teardown
+
+exit $fail

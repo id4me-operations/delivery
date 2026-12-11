@@ -15,3 +15,13 @@ other repo's pull requests must pass. Refuse a pull request that:
 6. Lets a workflow here run on a self-hosted runner.
 7. Changes a script without a test in `tests/` that pins the change.
 8. Adds a comment to a script, workflow or JSON file.
+9. Lets the reviewer App key, an installation token it mints or the model
+   credential reach a log, a file, an output or any job but pr-review.yml's,
+   or lets pr-review.yml run from anything but a dispatch on main, or on a
+   self-hosted runner.
+10. Widens the reviewer identity's OIDC binding beyond pr-review.yml on this
+    repo's main, or makes any other identity a member of the reviewer's
+    project.
+11. Lets the review read the target repo's rules from the pull request
+    rather than its base branch, or post a verdict on a head it did not
+    review.

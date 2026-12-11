@@ -1,0 +1,48 @@
+name: pr-review
+run-name: review ${{ inputs.repo }}#${{ inputs.pr }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository, owner/name
+        required: true
+        type: string
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pr-review-${{ inputs.repo }}-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::pr-review runs only from main; this run is on $GITHUB_REF"
+          exit 1
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: gh
+        run: command -v gh >/dev/null || { echo "::error::gh is not on this runner's PATH"; exit 1; }
+      - name: install the reviewer
+        run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.316
+      - name: review and post the verdict
+        env:
+          REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}
+          REVIEWER_PROJECT_ID: 4182a0e8-b7c3-4150-b0f9-8814dfdbd0e3
+          REPO: ${{ inputs.repo }}
+          PR: ${{ inputs.pr }}
+        run: review/run.sh "$REPO" "$PR"
