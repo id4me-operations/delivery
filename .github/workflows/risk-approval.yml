@@ -39,8 +39,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: judge and post
         env:
-          LEVEL0_IDENTITY_ID: LEVEL0_IDENTITY_ID_VALUE
-          LEVEL0_PROJECT_ID: LEVEL0_PROJECT_ID_VALUE
+          GUARD_IDENTITY_ID: GUARD_IDENTITY_ID_VALUE
+          GUARD_PROJECT_ID: GUARD_PROJECT_ID_VALUE
           REPO: ${{ inputs.repo }}
           PR: ${{ inputs.pr }}
         run: |

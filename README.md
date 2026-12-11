@@ -1,6 +1,6 @@
 # delivery
 
-Level 0 of the id4me-operations GitHub organisation: the protection every repo
+The id4me-operations GitHub organisation's protection: the rules every repo
 here runs under, declared as code and changed only by a pull request to this
 repo. The factory that drives these repos (id4me.operations.factory) explains
 the organisation and its levels in `docs/id4me-operations-org.md`.
@@ -12,7 +12,7 @@ rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
 scripts/rulesets.sh           check (read-only) or apply the rulesets
 scripts/risk-approval.sh      post id4me-operations/risk-approval on open pull requests
-scripts/identity.sh           the Infisical OIDC identities, level0 and lab (plan or apply)
+scripts/identity.sh           the Infisical OIDC identities, guard and lab (plan or apply)
 scripts/app-token.sh          a guard App installation token, from its id and key
 scripts/ci-token.sh           the same, in a job, with the key read from Infisical by OIDC
 scripts/lib.sh                shared: org, Infisical OIDC login and secret read, masking
@@ -35,7 +35,7 @@ tests/run.sh                  offline checks against fakes, run by ci.yml
   - `check`, the repo's own CI (GitHub Actions, 15368);
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
     (id4me-reviewer, 5485746), required on every pull request;
-  - `id4me-operations/risk-approval` (the guard App, id4me-operations-level0);
+  - `id4me-operations/risk-approval` (the guard App, id4me-operations-guard);
 - no bypass actors, so an org owner is held to it too.
 
 `release-tags` refuses moving or deleting a `v*` tag, so a released tag
@@ -68,13 +68,13 @@ gh workflow run risk-approval.yml -R id4me-operations/delivery -f repo=<repo> -f
 
 ## The guard App and its key
 
-id4me-operations-level0 is a GitHub App owned by the organisation: commit
+id4me-operations-guard is a GitHub App owned by the organisation: commit
 statuses write, contents and pull requests read, organization administration
 write (rulesets) and members read (the approvers team). Its id and private key
-are `LEVEL0_APP_ID` and `LEVEL0_APP_KEY` in Infisical project
-id4me-operations-level0, Production. The only identity that reads them,
-id4me-operations-level0-ci, logs in with a GitHub OIDC token bound to this
-repo's main (`scripts/identity.sh apply level0`). No person or agent holds
+are `GUARD_APP_ID` and `GUARD_APP_KEY` in Infisical project
+id4me-operations-guard, Production. The only identity that reads them,
+id4me-operations-guard-ci, logs in with a GitHub OIDC token bound to this
+repo's main (`scripts/identity.sh apply guard`). No person or agent holds
 an installation token of it.
 
 ## Lab deploys

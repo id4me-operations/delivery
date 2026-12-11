@@ -55,7 +55,7 @@
           },
           {
             "context": "id4me-operations/risk-approval",
-            "integration_id": "LEVEL0_APP_ID"
+            "integration_id": "GUARD_APP_ID"
           }
         ]
       }

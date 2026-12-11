@@ -1,6 +1,6 @@
 # Review criteria for delivery
 
-This repo is level 0 of id4me-operations: what it declares is what every
+This repo holds id4me-operations' protection: what it declares is what every
 other repo's pull requests must pass. Refuse a pull request that:
 
 1. Adds a bypass actor to a ruleset, removes a rule, or drops a required status.

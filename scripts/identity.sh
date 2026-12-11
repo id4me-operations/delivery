@@ -4,7 +4,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: $0 plan|apply level0|lab" >&2
+  echo "usage: $0 plan|apply guard|lab" >&2
   exit 2
 }
 
@@ -21,11 +21,11 @@ api() {
 [ $# -eq 2 ] || usage
 mode=$1 kind=$2
 case "$kind" in
-  level0)
-    : "${LEVEL0_PROJECT_ID:?LEVEL0_PROJECT_ID not set}"
-    name=id4me-operations-level0-ci
-    project=$LEVEL0_PROJECT_ID
-    audience=id4me-operations-level0
+  guard)
+    : "${GUARD_PROJECT_ID:?GUARD_PROJECT_ID not set}"
+    name=id4me-operations-guard-ci
+    project=$GUARD_PROJECT_ID
+    audience=id4me-operations-guard
     claims=$(jq -nc --arg o "$ORG" '{repository: ($o + "/delivery"), ref: "refs/heads/main", ref_type: "branch"}')
     ;;
   lab)

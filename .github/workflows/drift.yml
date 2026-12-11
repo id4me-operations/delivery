@@ -17,9 +17,9 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
       - name: the live org rulesets match rulesets/
         env:
-          LEVEL0_IDENTITY_ID: LEVEL0_IDENTITY_ID_VALUE
-          LEVEL0_PROJECT_ID: LEVEL0_PROJECT_ID_VALUE
-          LEVEL0_TOKEN_PERMISSIONS: '{"organization_administration":"read"}'
+          GUARD_IDENTITY_ID: GUARD_IDENTITY_ID_VALUE
+          GUARD_PROJECT_ID: GUARD_PROJECT_ID_VALUE
+          GUARD_TOKEN_PERMISSIONS: '{"organization_administration":"read"}'
         run: |
           GH_TOKEN=$(scripts/ci-token.sh)
           export GH_TOKEN
