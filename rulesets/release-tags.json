@@ -8,13 +8,6 @@
         "refs/tags/v*"
       ],
       "exclude": []
-    },
-    "repository_name": {
-      "include": [
-        "~ALL"
-      ],
-      "exclude": [],
-      "protected": true
     }
   },
   "bypass_actors": [],

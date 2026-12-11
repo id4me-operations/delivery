@@ -10,7 +10,7 @@ the organisation in `docs/id4me-operations-org.md`.
 ```
 rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
-scripts/rulesets.sh           check (read-only) or apply the rulesets, from a person's terminal
+scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from delivery's main
 scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
@@ -20,9 +20,12 @@ tests/run.sh                  offline checks against a fake gh, run by ci.yml
 
 ## The rulesets
 
-`rulesets/<name>.json` is the body of GitHub's org ruleset API. `main`:
+`rulesets/<name>.json` is the body of GitHub's repository ruleset API. Each
+one is applied to every repo of the organisation, as a repository ruleset of
+that repo, the way satelle protects orbelle/satelle-server. A repository ruleset
+needs only repo admin, not admin:org. `main`:
 
-- no deletion, no force push;
+- on the default branch: no deletion, no force push;
 - merge or squash only, through a pull request;
 - required statuses, strict, each pinned to its app (`integration_id`), so no
   other source can satisfy it:
@@ -30,23 +33,23 @@ tests/run.sh                  offline checks against a fake gh, run by ci.yml
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
     (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
     approval required;
-- no bypass actors, so an org owner is held to it too.
+- no bypass actors, so an admin is held to it too.
 
 `release-tags` refuses moving or deleting a `v*` tag.
 
-No App and no workflow sets these rules: an App takes part in the pipeline and
-never sets its requirements. An org admin applies them with their own login,
-from a terminal, after the pull request that changes them merges:
+No App and no workflow sets these rules. They are applied with a signed-in
+login that is admin of the repos, always from the declarations on delivery's
+main, never from a working tree, so only a merged change is ever applied:
 
 ```
-gh auth refresh -h github.com -s admin:org
-scripts/rulesets.sh check   # read-only; one line per difference, exit 1
-scripts/rulesets.sh apply   # refused in a workflow; asks for the org's name typed back
+scripts/rulesets.sh check [repo...]   # read-only; one line per difference, exit 1
+scripts/rulesets.sh apply [repo...]   # refused in a workflow; creates or updates, then checks
 ```
 
-`check` is the drift check; the factory's doctor runs the same comparison
-read-only. A job's own token cannot read the org's rulesets, so no scheduled
-job here checks them.
+With no repo named, both cover every repo of the organisation that is not
+archived. A new repo gets its rulesets when it is created:
+`scripts/rulesets.sh apply <repo>`. `check` is the drift check; the
+factory's doctor runs the same comparison read-only.
 
 ## Lab deploys
 
@@ -92,7 +95,8 @@ tests/run.sh
 
 Offline, no credentials: every script is valid, executable and
 shellcheck-clean; no file carries a comment; the rulesets keep their
-invariants (no bypass, both statuses required and pinned); no workflow applies
+invariants (repository rulesets on the default branch, no bypass, both statuses
+required and pinned); no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; and `rulesets.sh` runs against a
 fake `gh`.

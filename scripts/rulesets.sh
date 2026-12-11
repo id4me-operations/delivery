@@ -2,12 +2,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
-dir="${RULESETS_DIR:-$here/../rulesets}"
 
-usage() { echo "usage: $0 check | apply" >&2; exit 2; }
+usage() { echo "usage: $0 check|apply [repo...]" >&2; exit 2; }
 
 shape='
-def sorted: if type == "array" then sort_by(.type // .context // .) else . end;
 def norm: {name, target, enforcement, conditions, bypass_actors: (.bypass_actors // []),
   rules: ([.rules[] | if .parameters.required_status_checks then .parameters.required_status_checks |= sort_by(.context) else . end] | sort_by(.type))};
 def fit($w): if ($w | type) == "object" and type == "object" then
@@ -17,76 +15,100 @@ def fit($w): if ($w | type) == "object" and type == "object" then
   else . end;
 '
 
+declarations() {
+  if [ -n "${RULESETS_DIR:-}" ]; then
+    dir=$RULESETS_DIR
+    return
+  fi
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  local f
+  for f in $("$GH" api "repos/$ORG/delivery/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
+    "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/delivery/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
+  done
+  compgen -G "$dir/*.json" >/dev/null || { echo "$ORG/delivery has no rulesets/*.json on main" >&2; exit 2; }
+}
+
+repos() {
+  if [ $# -gt 0 ]; then
+    printf '%s\n' "$@"
+  else
+    "$GH" api "orgs/$ORG/repos" --paginate --jq '.[] | select(.archived | not) | .name' </dev/null
+  fi
+}
+
 live_id() {
-  "$GH" api "orgs/$ORG/rulesets" --paginate </dev/null |
-    jq -rs --arg n "$1" 'add // [] | map(select(.name == $n and .source_type == "Organization")) | .[0].id // empty'
+  "$GH" api "repos/$ORG/$1/rulesets" --paginate </dev/null |
+    jq -rs --arg n "$2" 'add // [] | map(select(.name == $n and .source_type == "Repository")) | .[0].id // empty'
 }
 
 diffs() {
-  local decl=$1 name id want have
+  local repo=$1 decl=$2 name id want have
   name=$(jq -er .name "$decl")
-  id=$(live_id "$name") || { echo "could not list the rulesets of $ORG"; return 2; }
+  id=$(live_id "$repo" "$name") || { echo "$repo: could not list its rulesets"; return 2; }
   if [ -z "$id" ]; then
-    echo "$ORG has no ruleset named \"$name\""
+    echo "$repo: has no ruleset named \"$name\""
     return 1
   fi
   want=$(jq -cS "$shape norm" "$decl")
-  have=$("$GH" api "orgs/$ORG/rulesets/$id" </dev/null | jq -cS --argjson w "$want" "$shape norm | fit(\$w)") ||
-    { echo "could not read ruleset $id of $ORG"; return 2; }
+  have=$("$GH" api "repos/$ORG/$repo/rulesets/$id" </dev/null | jq -cS --argjson w "$want" "$shape norm | fit(\$w)") ||
+    { echo "$repo: could not read ruleset $id"; return 2; }
   [ "$want" = "$have" ] && return 0
-  jq -nr --argjson w "$want" --argjson h "$have" --arg n "$name" '
+  jq -nr --argjson w "$want" --argjson h "$have" --arg n "$name" --arg r "$repo" '
     ($w | keys[]) as $k | select($w[$k] != $h[$k])
     | if $k == "rules" then
         (($w.rules + $h.rules) | map(.type) | unique[]) as $t
         | ([$w.rules[] | select(.type == $t)][0]) as $a | ([$h.rules[] | select(.type == $t)][0]) as $b
         | select($a != $b)
-        | "ruleset \($n): rule \($t) is \($a | tojson) in the declaration and \($b | tojson) on GitHub"
-      else "ruleset \($n): \($k) is \($w[$k] | tojson) in the declaration and \($h[$k] | tojson) on GitHub" end'
+        | "\($r): ruleset \($n): rule \($t) is \($a | tojson) in the declaration and \($b | tojson) on GitHub"
+      else "\($r): ruleset \($n): \($k) is \($w[$k] | tojson) in the declaration and \($h[$k] | tojson) on GitHub" end'
   return 1
 }
 
 check() {
-  local rc=0 decl out code
-  for decl in "$dir"/*.json; do
-    code=0
-    out=$(diffs "$decl") || code=$?
-    if [ "$code" -eq 0 ]; then
-      echo "$(jq -r .name "$decl"): matches"
-    else
-      printf '%s\n' "$out"
-      [ "$code" -gt "$rc" ] && rc=$code
-    fi
+  local rc=0 repo decl out code
+  for repo in $(repos "$@"); do
+    for decl in "$dir"/*.json; do
+      code=0
+      out=$(diffs "$repo" "$decl") || code=$?
+      if [ "$code" -eq 0 ]; then
+        echo "$repo: $(jq -r .name "$decl"): matches"
+      else
+        printf '%s\n' "$out"
+        [ "$code" -gt "$rc" ] && rc=$code
+      fi
+    done
   done
   return "$rc"
 }
 
 apply() {
-  [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply is a person's step: an org admin runs it from their own terminal, never a workflow" >&2; exit 2; }
-  [ -t 0 ] && [ -t 1 ] || { echo "apply needs an interactive terminal" >&2; exit 2; }
-  local answer
-  read -r -p "Type $ORG to apply every ruleset in rulesets/ to it: " answer
-  [ "$answer" = "$ORG" ] || { echo "not applied" >&2; exit 2; }
-  local decl name id
-  for decl in "$dir"/*.json; do
-    name=$(jq -er .name "$decl")
-    id=$(live_id "$name")
-    if [ -z "$id" ]; then
-      "$GH" api -X POST "orgs/$ORG/rulesets" --input "$decl" >/dev/null
-      echo "$name: created"
-    elif diffs "$decl" >/dev/null; then
-      echo "$name: matches"
-    else
-      "$GH" api -X PUT "orgs/$ORG/rulesets/$id" --input "$decl" >/dev/null
-      echo "$name: updated"
-    fi
+  [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
+  local repo decl name id
+  for repo in $(repos "$@"); do
+    for decl in "$dir"/*.json; do
+      name=$(jq -er .name "$decl")
+      id=$(live_id "$repo" "$name")
+      if [ -z "$id" ]; then
+        "$GH" api -X POST "repos/$ORG/$repo/rulesets" --input "$decl" >/dev/null
+        echo "$repo: $name: created"
+      elif diffs "$repo" "$decl" >/dev/null; then
+        echo "$repo: $name: matches"
+      else
+        "$GH" api -X PUT "repos/$ORG/$repo/rulesets/$id" --input "$decl" >/dev/null
+        echo "$repo: $name: updated"
+      fi
+    done
   done
-  check
+  check "$@"
 }
 
 command -v jq >/dev/null || { echo "needs jq" >&2; exit 2; }
-[ $# -eq 1 ] || usage
-case "$1" in
-  check) check ;;
-  apply) apply ;;
+[ $# -ge 1 ] || usage
+mode=$1
+shift
+case "$mode" in
+  check) declarations; check "$@" ;;
+  apply) declarations; apply "$@" ;;
   *) usage ;;
 esac

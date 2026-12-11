@@ -5,31 +5,45 @@ FAKE=$(mktemp -d)
 export FAKE GH="$root/tests/fake-gh" RULESETS_DIR="$FAKE/decl"
 trap 'rm -rf "$FAKE"' EXIT
 mkdir -p "$FAKE/api" "$FAKE/decl"
+api="$FAKE/api/repos_id4me-operations_dashboard_rulesets"
 cp "$root/rulesets/main.json" "$FAKE/decl/main.json"
-echo '[{"id":7,"name":"main","source_type":"Organization"}]' >"$FAKE/api/orgs_id4me-operations_rulesets.json"
-jq '. + {id: 7, source_type: "Organization", source: "id4me-operations", current_user_can_bypass: "never", rules: (.rules | reverse | map(if .type == "pull_request" then .parameters += {required_reviewers: []} else . end))}' \
-  "$FAKE/decl/main.json" >"$FAKE/api/orgs_id4me-operations_rulesets_7.json"
+echo '[{"name":"dashboard","archived":false},{"name":"old","archived":true}]' >"$FAKE/api/orgs_id4me-operations_repos.json"
+echo '[{"id":7,"name":"main","source_type":"Repository"},{"id":9,"name":"main","source_type":"Organization"}]' >"$api.json"
+jq '. + {id: 7, source_type: "Repository", source: "id4me-operations/dashboard", current_user_can_bypass: "never", rules: (.rules | reverse | map(if .type == "pull_request" then .parameters += {required_reviewers: []} else . end))}' \
+  "$FAKE/decl/main.json" >"${api}_7.json"
 out=$("$root/scripts/rulesets.sh" check) || { echo "a matching ruleset is drift: $out"; exit 1; }
-grep -q 'main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
+grep -q 'dashboard: main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
+if grep -q '^old' <<<"$out"; then echo "an archived repo was checked: $out"; exit 1; fi
 
-jq '.bypass_actors = [{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]' "$FAKE/api/orgs_id4me-operations_rulesets_7.json" >"$FAKE/x" &&
-  mv "$FAKE/x" "$FAKE/api/orgs_id4me-operations_rulesets_7.json"
+jq '.bypass_actors = [{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]' "${api}_7.json" >"$FAKE/x" && mv "$FAKE/x" "${api}_7.json"
 if out=$("$root/scripts/rulesets.sh" check); then echo "a bypass actor went unreported"; exit 1; fi
 grep -q 'bypass_actors' <<<"$out" || { echo "check said: $out"; exit 1; }
 
-jq '.bypass_actors = [] | .rules = [.rules[] | select(.type != "deletion")]' "$FAKE/api/orgs_id4me-operations_rulesets_7.json" >"$FAKE/x" &&
-  mv "$FAKE/x" "$FAKE/api/orgs_id4me-operations_rulesets_7.json"
+jq '.bypass_actors = [] | .rules = [.rules[] | select(.type != "deletion")]' "${api}_7.json" >"$FAKE/x" && mv "$FAKE/x" "${api}_7.json"
 if out=$("$root/scripts/rulesets.sh" check); then echo "a missing rule went unreported"; exit 1; fi
 grep -q 'rule deletion' <<<"$out" || { echo "check said: $out"; exit 1; }
 
-echo '[]' >"$FAKE/api/orgs_id4me-operations_rulesets.json"
+echo '[{"id":9,"name":"main","source_type":"Organization"}]' >"$api.json"
 if out=$("$root/scripts/rulesets.sh" check); then echo "a missing ruleset went unreported"; exit 1; fi
-grep -q 'has no ruleset named "main"' <<<"$out" || { echo "check said: $out"; exit 1; }
+grep -q 'dashboard: has no ruleset named "main"' <<<"$out" || { echo "check said: $out"; exit 1; }
 
-if GITHUB_ACTIONS=true GITHUB_REPOSITORY=id4me-operations/delivery GITHUB_REF=refs/heads/main "$root/scripts/rulesets.sh" apply >/dev/null 2>&1 </dev/null; then
+if GITHUB_ACTIONS=true "$root/scripts/rulesets.sh" apply >/dev/null 2>&1; then
   echo "apply ran in a workflow"; exit 1
 fi
-if "$root/scripts/rulesets.sh" apply >/dev/null 2>&1 </dev/null; then
-  echo "apply ran without a terminal"; exit 1
-fi
 [ ! -s "$FAKE/writes" ] || { echo "a refused apply wrote: $(cat "$FAKE/writes")"; exit 1; }
+"$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
+grep -qx 'POST repos/id4me-operations/dashboard/rulesets' "$FAKE/writes" || { echo "apply did not create the missing ruleset: $(cat "$FAKE/writes" 2>/dev/null)"; exit 1; }
+
+jq '.rules = [.rules[] | select(.type != "deletion")]' "$FAKE/decl/main.json" >"${api}_7.json"
+echo '[{"id":7,"name":"main","source_type":"Repository"}]' >"$api.json"
+: >"$FAKE/writes"
+"$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
+grep -qx 'PUT repos/id4me-operations/dashboard/rulesets/7' "$FAKE/writes" || { echo "apply did not update the drifted ruleset: $(cat "$FAKE/writes")"; exit 1; }
+
+unset RULESETS_DIR
+mkdir -p "$FAKE/main"
+echo '[{"name":"main.json"},{"name":"README"}]' >"$FAKE/api/repos_id4me-operations_delivery_contents_rulesets.json"
+cp "$root/rulesets/main.json" "$FAKE/api/repos_id4me-operations_delivery_contents_rulesets_main.json.json"
+jq '. + {id: 7, source_type: "Repository"}' "$root/rulesets/main.json" >"${api}_7.json"
+out=$("$root/scripts/rulesets.sh" check dashboard) || { echo "the declarations on main were not read: $out"; exit 1; }
+grep -q 'repos/id4me-operations/delivery/contents/rulesets/main.json?ref=main' "$FAKE/calls" || { echo "check did not read delivery's main"; exit 1; }
