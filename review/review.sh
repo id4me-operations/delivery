@@ -19,14 +19,17 @@ head=$(jq -r .head.sha <<<"$pr_json")
 base=$(jq -r .base.ref <<<"$pr_json")
 [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "review: no head commit" >&2; exit 1; }
 
-reviews=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100")
-at_head() { jq --arg c "$head" --arg b "$bot" --arg s "$1" '[.[] | select(.user.login == $b and .commit_id == $c and .state == $s)] | length' <<<"$reviews"; }
+mark="pr-review workflow at ${head:0:12} (run "
+reviews=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -s 'add // []')
+at_head() { jq --arg c "$head" --arg b "$bot" --arg s "$1" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == $s and ((.body // "") | contains($m)))] | length' <<<"$reviews"; }
+moved=$(jq -r --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b)] | last | select(. != null and .commit_id == $c and ((.body // "") | contains($m) | not)) | .state' <<<"$reviews")
+[ -z "$moved" ] || echo "review: $bot's $moved review is reported at ${head:0:12} but names an earlier head (a push moved it); reviewing the head"
 if [ "$(at_head CHANGES_REQUESTED)" -gt 0 ]; then
   echo "review: $bot already requested changes on $repo#$pr at ${head:0:12}; nothing to do"
   exit 0
 fi
 if [ "$(at_head APPROVED)" -gt 0 ]; then
-  approved=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" |
+  approved=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100" | jq -s 'add // []' |
     jq -r --arg b "$bot" '[.[] | select(.context == "id4me-reviewer/approved")] | first | select(. != null and .state == "success" and .creator.login == $b) | "yes"')
   if [ "$approved" = yes ]; then
     echo "review: $bot already approved $repo#$pr at ${head:0:12}, with id4me-reviewer/approved there; nothing to do"

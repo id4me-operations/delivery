@@ -78,6 +78,9 @@ grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as struc
 [ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] && pass "the status is on the reviewed head" || bad "status not on the head: $(cat "$T/status.sha" 2>/dev/null)"
 [ ! -e "$T/reviewer_token" ] && pass "the reviewer runs without the installation token or the job's OIDC and runtime tokens" || bad "a token reached the reviewer's environment"
 [ "$(jq -r .target_url "$T/status.json" 2>/dev/null)" = "https://github.com/o/r/pull/7" ] && pass "the status links the PR" || bad "status target_url: $(jq -r .target_url "$T/status.json" 2>/dev/null)"
+grep -qxE "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} \(run [^)]+\)\." <<<"$(jq -r .body "$T/posted.json" | tail -1)" &&
+  pass "the review names its head as the factory's readers expect" || bad "contract line: $(jq -r .body "$T/posted.json" | tail -1)"
+grep -q -- "--paginate repos/o/r/pulls/7/reviews" "$T/calls" && pass "reviews are read across pages" || bad "reviews not paginated"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
@@ -124,7 +127,7 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\",\"body\":\"notes. Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
 echo '[{"context":"id4me-reviewer/approved","state":"success","creator":{"login":"id4me-reviewer[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "already reviewed: no second review, no reviewer run" || bad "already reviewed: exit $st"
@@ -132,7 +135,7 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\",\"body\":\"notes. Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
 st=$(run)
 [ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] &&
   pass "merge-moved approval without the status: the head is reviewed and approved" || bad "merge-moved approval: exit $st: $(cat "$T/out")"
@@ -140,16 +143,31 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD1\",\"body\":\"notes. Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
 echo '[{"context":"id4me-reviewer/approved","state":"success","creator":{"login":"dev"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ -e "$T/posted.json" ] && pass "a status not set by the bot: the head is reviewed" || bad "foreign status: exit $st"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\"}]" >"$T/reviews.json"
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\",\"body\":\"notes. Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
 st=$(run)
 [ "$st" -eq 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "changes requested at the head: no second review" || bad "changes requested: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\",\"body\":\"x. Independent review by the id4me-operations/id4me-delivery pr-review workflow at 333333333333 (run 1).\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] &&
+  pass "a change request a push moved onto the head: the head is reviewed" || bad "moved change request: exit $st: $(cat "$T/out")"
+grep -q "a push moved it" "$T/out" && pass "a moved review is named in the log" || bad "moved review not named: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+printf '%s\n%s\n' '[{"user":{"login":"id4me-reviewer[bot]"},"state":"APPROVED","commit_id":"0000000000000000000000000000000000000000","body":"old"}]' \
+  "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\",\"body\":\"notes. Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "a change request on the head on a later page: no second review" || bad "second page: exit $st: $(cat "$T/out")"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
