@@ -31,6 +31,10 @@ esac
 EOF
 cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+case "$1 $2" in
+  "api orgs/id4me-operations") echo 367654536; exit 0 ;;
+  "api repos/id4me-operations/id4me-delivery") echo 1492114884; exit 0 ;;
+esac
 printf '%s\n' "$*" >>"$T/gh"
 EOF
 chmod +x "$T/bin/curl" "$T/bin/gh"
@@ -42,9 +46,11 @@ if "$root/scripts/identity.sh" plan >/dev/null 2>&1; then fail "identity.sh ran 
 
 reset
 out=$(REVIEWER_PROJECT_ID=proj-r "$root/scripts/identity.sh" plan reviewer)
-grep -q '"job_workflow_ref":"id4me-operations/delivery/.github/workflows/pr-review.yml@refs/heads/main"' <<<"$out" || fail "the reviewer identity is not bound to pr-review.yml on main: $out"
+grep -q '"job_workflow_ref":"id4me-operations/\*/.github/workflows/pr-review.yml@refs/heads/main"' <<<"$out" || fail "the reviewer identity is not bound to pr-review.yml on main: $out"
 grep -q '"event_name":"workflow_dispatch"' <<<"$out" || fail "the reviewer identity accepts more than a dispatch: $out"
-grep -q '"repository":"id4me-operations/delivery"' <<<"$out" || fail "the reviewer identity accepts another repository: $out"
+grep -q '"repository_id":"1492114884"' <<<"$out" || fail "the reviewer identity is not bound to this repository's id: $out"
+grep -q '"repository_owner_id":"367654536"' <<<"$out" || fail "the reviewer identity is not bound to the organisation's id: $out"
+if grep -qE '"repository(_owner)?":' <<<"$out"; then fail "the reviewer identity is bound to a name a rename changes: $out"; fi
 if grep -qv '^GET ' "$T/calls"; then fail "plan wrote: $(cat "$T/calls")"; fi
 [ ! -s "$T/gh" ] || fail "plan set a variable: $(cat "$T/gh")"
 
@@ -56,7 +62,7 @@ grep -qx 'POST /v2/workspace/proj-r/identity-memberships/id-new' "$T/calls" || f
 grep -q '"name":"id4me-operations-pr-reviewer"' "$T/bodies" || fail "the identity is not id4me-operations-pr-reviewer"
 grep -q '"boundAudiences":"id4me-operations-pr-reviewer"' "$T/bodies" || fail "the audience is not the one review/run.sh asks for"
 grep -q '"role":"viewer"' "$T/bodies" || fail "the identity is not a viewer"
-grep -qx 'variable set REVIEWER_IDENTITY_ID --repo id4me-operations/delivery --body id-new' "$T/gh" || fail "apply did not set REVIEWER_IDENTITY_ID: $(cat "$T/gh")"
+grep -qx 'variable set REVIEWER_IDENTITY_ID --repo id4me-operations/id4me-delivery --body id-new' "$T/gh" || fail "apply did not set REVIEWER_IDENTITY_ID: $(cat "$T/gh")"
 grep -q 'id4me-operations-pr-reviewer' "$root/review/run.sh" || fail "review/run.sh asks for another audience"
 
 reset
@@ -67,7 +73,8 @@ if grep -qx 'POST /v1/identities' "$T/calls"; then fail "apply created a second 
 
 reset
 LAB_DEPLOY_PROJECT_ID=proj-l "$root/scripts/identity.sh" apply lab-deploy >/dev/null
-grep -q 'lab-deploy.yml@refs/heads/main' "$T/bodies" || fail "the lab identity is not bound to lab-deploy.yml"
+grep -q '"job_workflow_ref":"id4me-operations/id4me-delivery/.github/workflows/lab-deploy.yml@refs/heads/main"' "$T/bodies" || fail "the lab identity is not bound to lab-deploy.yml on id4me-delivery's main"
+grep -q '"repository_owner_id":"367654536"' "$T/bodies" || fail "the lab identity is not bound to the organisation's id"
 [ ! -s "$T/gh" ] || fail "the lab identity set a variable: $(cat "$T/gh")"
 
 [ ! -e "$T/leaks" ] || fail "the Infisical token reached a command line"

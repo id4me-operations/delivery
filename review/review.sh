@@ -72,7 +72,7 @@ now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
 [ "$now_head" = "$head" ] || { echo "review: head moved from ${head:0:12} to ${now_head:0:12} during the review; not posting" >&2; exit 1; }
 
 body=$(printf '%s\n\n%s\n' "${notes:-No notes.}" \
-  "Independent review by the id4me-operations/delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
+  "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'
 [ "$event" = APPROVE ] || exit 3

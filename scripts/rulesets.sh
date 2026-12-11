@@ -23,10 +23,10 @@ declarations() {
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   local f
-  for f in $("$GH" api "repos/$ORG/delivery/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
-    "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/delivery/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
+  for f in $("$GH" api "repos/$ORG/$DELIVERY_REPO/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
+    "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
   done
-  compgen -G "$dir/*.json" >/dev/null || { echo "$ORG/delivery has no rulesets/*.json on main" >&2; exit 2; }
+  compgen -G "$dir/*.json" >/dev/null || { echo "$ORG/$DELIVERY_REPO has no rulesets/*.json on main" >&2; exit 2; }
 }
 
 repos() {

@@ -14,24 +14,28 @@ mode=$1
 which=$2
 case "$mode" in plan | apply) ;; *) usage ;; esac
 
+owner_id=$("$GH" api "orgs/$ORG" --jq .id)
+repo_id=$("$GH" api "repos/$ORG/$DELIVERY_REPO" --jq .id)
+[ -n "$owner_id" ] && [ -n "$repo_id" ] || { echo "could not read the ids of $ORG and $ORG/$DELIVERY_REPO" >&2; exit 1; }
+
 case "$which" in
   lab-deploy)
     : "${LAB_DEPLOY_PROJECT_ID:?LAB_DEPLOY_PROJECT_ID not set}"
     name=id4me-operations-lab-deploy
     project=$LAB_DEPLOY_PROJECT_ID
     audience=id4me-operations-lab-deploy
-    claims=$(jq -nc --arg o "$ORG" '{
-  repository_owner: $o, event_name: "push", ref: "refs/heads/main", ref_type: "branch",
-  job_workflow_ref: ($o + "/delivery/.github/workflows/lab-deploy.yml@refs/heads/main")}')
+    claims=$(jq -nc --arg o "$ORG" --arg r "$DELIVERY_REPO" --arg oid "$owner_id" '{
+  repository_owner_id: $oid, event_name: "push", ref: "refs/heads/main", ref_type: "branch",
+  job_workflow_ref: ($o + "/" + $r + "/.github/workflows/lab-deploy.yml@refs/heads/main")}')
     ;;
   reviewer)
     : "${REVIEWER_PROJECT_ID:?REVIEWER_PROJECT_ID not set: the Infisical project id4me-delivery-reviewer}"
     name=id4me-operations-pr-reviewer
     project=$REVIEWER_PROJECT_ID
     audience=id4me-operations-pr-reviewer
-    claims=$(jq -nc --arg o "$ORG" '{
-  repository_owner: $o, repository: ($o + "/delivery"), event_name: "workflow_dispatch", ref: "refs/heads/main", ref_type: "branch",
-  job_workflow_ref: ($o + "/delivery/.github/workflows/pr-review.yml@refs/heads/main")}')
+    claims=$(jq -nc --arg o "$ORG" --arg oid "$owner_id" --arg rid "$repo_id" '{
+  repository_owner_id: $oid, repository_id: $rid, event_name: "workflow_dispatch", ref: "refs/heads/main", ref_type: "branch",
+  job_workflow_ref: ($o + "/*/.github/workflows/pr-review.yml@refs/heads/main")}')
     ;;
   *) usage ;;
 esac
@@ -58,7 +62,7 @@ existing=$(api GET "/v2/organizations/$INFISICAL_ORG_ID/identity-memberships" |
 echo "identity $name: ${existing:-to create}"
 echo "  oidc: $oidc"
 echo "  project $project: viewer"
-[ "$which" = reviewer ] && echo "  repository variable REVIEWER_IDENTITY_ID of $ORG/delivery: the identity's id"
+[ "$which" = reviewer ] && echo "  repository variable REVIEWER_IDENTITY_ID of $ORG/$DELIVERY_REPO: the identity's id"
 [ "$mode" = plan ] && exit 0
 
 if [ -z "$existing" ]; then
@@ -71,6 +75,6 @@ if ! api GET "/v2/workspace/$project/identity-memberships/$existing" >/dev/null 
   api POST "/v2/workspace/$project/identity-memberships/$existing" '{"roles":[{"role":"viewer","isTemporary":false}]}' >/dev/null
 fi
 if [ "$which" = reviewer ]; then
-  "$GH" variable set REVIEWER_IDENTITY_ID --repo "$ORG/delivery" --body "$existing"
+  "$GH" variable set REVIEWER_IDENTITY_ID --repo "$ORG/$DELIVERY_REPO" --body "$existing"
 fi
 echo "identity $name: $existing, OIDC bound to $claims, viewer of project $project"
