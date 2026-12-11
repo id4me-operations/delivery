@@ -3,7 +3,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 
-usage() { echo "usage: $0 check|apply [repo...]" >&2; exit 2; }
+DECLARATIONS="${DECLARATIONS:-id4me-platform/github}"
+
+usage() { echo "usage: $0 check [repo...]" >&2; exit 2; }
 
 shape='
 def norm: {name, target, enforcement, conditions, bypass_actors: (.bypass_actors // []),
@@ -23,10 +25,10 @@ declarations() {
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   local f
-  for f in $("$GH" api "repos/$ORG/delivery/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
-    "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/delivery/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
+  for f in $("$GH" api "repos/$DECLARATIONS/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
+    "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$DECLARATIONS/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
   done
-  compgen -G "$dir/*.json" >/dev/null || { echo "$ORG/delivery has no rulesets/*.json on main" >&2; exit 2; }
+  compgen -G "$dir/*.json" >/dev/null || { echo "$DECLARATIONS has no rulesets/*.json on main" >&2; exit 2; }
 }
 
 repos() {
@@ -82,33 +84,11 @@ check() {
   return "$rc"
 }
 
-apply() {
-  [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
-  local repo decl name id
-  for repo in $(repos "$@"); do
-    for decl in "$dir"/*.json; do
-      name=$(jq -er .name "$decl")
-      id=$(live_id "$repo" "$name")
-      if [ -z "$id" ]; then
-        "$GH" api -X POST "repos/$ORG/$repo/rulesets" --input "$decl" >/dev/null
-        echo "$repo: $name: created"
-      elif diffs "$repo" "$decl" >/dev/null; then
-        echo "$repo: $name: matches"
-      else
-        "$GH" api -X PUT "repos/$ORG/$repo/rulesets/$id" --input "$decl" >/dev/null
-        echo "$repo: $name: updated"
-      fi
-    done
-  done
-  check "$@"
-}
-
 command -v jq >/dev/null || { echo "needs jq" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 mode=$1
 shift
 case "$mode" in
   check) declarations; check "$@" ;;
-  apply) declarations; apply "$@" ;;
   *) usage ;;
 esac

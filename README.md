@@ -8,9 +8,7 @@ the organisation in `docs/id4me-operations-org.md`.
 ## What is here
 
 ```
-rulesets/main.json            the org ruleset on every repo's default branch
-rulesets/release-tags.json    v* tags cannot be moved or deleted
-scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from delivery's main
+scripts/rulesets.sh           check (read-only) every repo's rulesets against id4me-platform/github's declarations on main
 scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
@@ -20,36 +18,22 @@ tests/run.sh                  offline checks against a fake gh, run by ci.yml
 
 ## The rulesets
 
-`rulesets/<name>.json` is the body of GitHub's repository ruleset API. Each
-one is applied to every repo of the organisation, as a repository ruleset of
-that repo, the way satelle protects orbelle/satelle-server. A repository ruleset
-needs only repo admin, not admin:org. `main`:
+The rulesets are declared and applied in id4me-platform/github, the
+Terraform of the id4me GitHub organisations: `rulesets/<name>.json` there
+is the body of GitHub's repository ruleset API, each repo of
+`id4me-operations/terraform.tfvars` names the rulesets it runs under, and a
+person applies them with their own login from that repo's main. Its README
+gives the rulesets' content and the route a change takes.
 
-- on the default branch: no deletion, no force push;
-- merge or squash only, through a pull request;
-- required statuses, strict, each pinned to its app (`integration_id`), so no
-  other source can satisfy it:
-  - `check`, the repo's own CI (GitHub Actions, 15368);
-  - `id4me-reviewer/approved`, the AI reviewer's approval of the head
-    (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
-    approval required;
-- no bypass actors, so an admin is held to it too.
-
-`release-tags` refuses moving or deleting a `v*` tag.
-
-No App and no workflow sets these rules. They are applied with a signed-in
-login that is admin of the repos, always from the declarations on delivery's
-main, never from a working tree, so only a merged change is ever applied:
+This repo keeps the read-only drift check, which reads the declarations from
+id4me-platform/github's main:
 
 ```
 scripts/rulesets.sh check [repo...]   # read-only; one line per difference, exit 1
-scripts/rulesets.sh apply [repo...]   # refused in a workflow; creates or updates, then checks
 ```
 
-With no repo named, both cover every repo of the organisation that is not
-archived. A new repo gets its rulesets when it is created:
-`scripts/rulesets.sh apply <repo>`. `check` is the drift check; the
-factory's doctor runs the same comparison read-only.
+With no repo named it covers every repo of the organisation that is not
+archived. The factory's doctor runs the same comparison read-only.
 
 ## Lab deploys
 
@@ -94,9 +78,7 @@ tests/run.sh
 ```
 
 Offline, no credentials: every script is valid, executable and
-shellcheck-clean; no file carries a comment; the rulesets keep their
-invariants (repository rulesets on the default branch, no bypass, both statuses
-required and pinned); no workflow applies
+shellcheck-clean; no file carries a comment; no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; and `rulesets.sh` runs against a
-fake `gh`.
+fake `gh`, as a check that never writes.

@@ -3,8 +3,10 @@
 This repo holds id4me-operations' protection: what it declares is what every
 other repo's pull requests must pass. Refuse a pull request that:
 
-1. Adds a bypass actor to a ruleset, removes a rule, or drops a required status.
-2. Adds a required status without an `integration_id`.
+1. Weakens `scripts/rulesets.sh check` so a difference from id4me-platform/github's
+   declarations, a bypass actor or an unpinned status goes unreported.
+2. Brings a ruleset declaration or an apply back here: the rulesets are
+   declared and applied in id4me-platform/github.
 3. Adds a workflow, App or token that writes a ruleset: they are applied with
    a signed-in login, from the declarations on main.
 4. Lets a lab deploy token reach a log, a file, an output or any job but
