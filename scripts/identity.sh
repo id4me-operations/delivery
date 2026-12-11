@@ -4,7 +4,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: $0 plan|apply level0 | plan|apply lab <repo>" >&2
+  echo "usage: $0 plan|apply level0|lab" >&2
   exit 2
 }
 
@@ -18,7 +18,7 @@ api() {
     curl -fsS -K - -X "$method" "$INFISICAL_API$path" ${body:+-d "$body"}
 }
 
-[ $# -ge 2 ] || usage
+[ $# -eq 2 ] || usage
 mode=$1 kind=$2
 case "$kind" in
   level0)
@@ -26,38 +26,31 @@ case "$kind" in
     name=id4me-operations-level0-ci
     project=$LEVEL0_PROJECT_ID
     audience=id4me-operations-level0
-    path=/
     claims=$(jq -nc --arg o "$ORG" '{repository: ($o + "/delivery"), ref: "refs/heads/main", ref_type: "branch"}')
     ;;
   lab)
-    [ $# -eq 3 ] || usage
     : "${LAB_DEPLOY_PROJECT_ID:?LAB_DEPLOY_PROJECT_ID not set}"
-    repo=$3
-    [[ $repo =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "$repo is not a repository name" >&2; exit 2; }
-    name="lab-deploy-$repo"
+    name=id4me-operations-lab-deploy
     project=$LAB_DEPLOY_PROJECT_ID
     audience=id4me-operations-lab-deploy
-    path="/$repo"
-    claims=$(jq -nc --arg o "$ORG" --arg r "$repo" \
-      '{repository: ($o + "/" + $r), ref_type: "tag", job_workflow_ref: ($o + "/delivery/.github/workflows/lab-deploy.yml@refs/heads/main")}')
+    claims=$(jq -nc --arg o "$ORG" \
+      '{repository_owner: $o, ref_type: "tag", job_workflow_ref: ($o + "/delivery/.github/workflows/lab-deploy.yml@refs/heads/main")}')
     ;;
   *) usage ;;
 esac
 
-role="read-$(printf '%s' "$name" | tr -c 'a-z0-9-' '-')"
 oidc=$(jq -nc --arg a "$audience" --argjson c "$claims" '{
   oidcDiscoveryUrl: "https://token.actions.githubusercontent.com",
   boundIssuer: "https://token.actions.githubusercontent.com",
   boundAudiences: $a, boundClaims: $c, boundSubject: "",
   accessTokenTTL: 600, accessTokenMaxTTL: 600}')
-perm=$(jq -nc --arg p "$path" '[{subject: "secrets", action: ["read", "describeSecret", "readValue"], conditions: {environment: "prod", secretPath: {"$eq": $p}}}]')
 
-existing=$(api GET "/v1/organization/$INFISICAL_ORG_ID/identity-memberships" |
+existing=$(api GET "/v2/organizations/$INFISICAL_ORG_ID/identity-memberships" |
   jq -r --arg n "$name" '[.identityMemberships[] | select(.identity.name == $n)][0].identity.id // empty')
 
 echo "identity $name: ${existing:-to create}"
 echo "  oidc: $oidc"
-echo "  project $project role $role: $perm"
+echo "  project $project: viewer"
 [ "$mode" = plan ] && exit 0
 [ "$mode" = apply ] || usage
 
@@ -67,6 +60,7 @@ if [ -z "$existing" ]; then
 else
   api PATCH "/v1/auth/oidc-auth/identities/$existing" "$oidc" >/dev/null
 fi
-api POST "/v1/projects/$project/roles" "$(jq -nc --arg s "$role" --argjson p "$perm" '{slug: $s, name: $s, permissions: $p}')" >/dev/null 2>&1 || true
-api POST "/v2/workspace/$project/identity-memberships/$existing" "$(jq -nc --arg s "$role" '{roles: [{role: $s, isTemporary: false}]}')" >/dev/null 2>&1 || true
-echo "identity $name: $existing, OIDC bound to $claims, reads $path in prod of project $project"
+if ! api GET "/v2/workspace/$project/identity-memberships/$existing" >/dev/null 2>&1; then
+  api POST "/v2/workspace/$project/identity-memberships/$existing" '{"roles":[{"role":"viewer","isTemporary":false}]}' >/dev/null
+fi
+echo "identity $name: $existing, OIDC bound to $claims, viewer of project $project"

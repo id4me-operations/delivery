@@ -7,10 +7,6 @@ on:
         description: The lab app this repository deploys
         required: true
         type: string
-      identity:
-        description: The Infisical identity id of this repository's lab deploy (scripts/lab-identity.sh)
-        required: true
-        type: string
       config:
         description: The app's deploy file
         required: false
@@ -63,16 +59,18 @@ jobs:
       - name: build, push and deploy
         env:
           APP: ${{ inputs.app }}
-          IDENTITY: ${{ inputs.identity }}
+          IDENTITY: ea40c586-b136-4962-a9ad-0e0f3020653b
           CONFIG: ${{ inputs.config }}
           CONTEXT: ${{ inputs.context }}
           REGISTRY: ${{ inputs.registry }}
-          PROJECT: LAB_DEPLOY_PROJECT_ID_VALUE
+          PROJECT: 274d3229-01b2-422f-928a-1ccb85f9e48a
           INFISICAL_API: https://app.infisical.com/api
         run: |
           set -euo pipefail
           repo=${GITHUB_REPOSITORY#*/}
           version=${GITHUB_REF_NAME#v}
+          image="$REGISTRY/apps/$APP"
+          docker build -t "$image:$version" -t "$image:$GITHUB_SHA" "$CONTEXT"
           jwt=$(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
             curl -fsS -K - "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=id4me-operations-lab-deploy" | jq -er .value)
           echo "::add-mask::$jwt"
@@ -86,8 +84,6 @@ jobs:
           echo "::add-mask::$LAB_API_TOKEN"
           unset access
           export LAB_API_TOKEN
-          image="$REGISTRY/apps/$APP"
-          docker build -t "$image:$version" -t "$image:$GITHUB_SHA" "$CONTEXT"
           lab auth docker --app "$APP"
           docker push "$image:$version"
           docker push "$image:$GITHUB_SHA"

@@ -12,7 +12,7 @@ rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
 scripts/rulesets.sh           check (read-only) or apply the rulesets
 scripts/risk-approval.sh      post id4me-operations/risk-approval on open pull requests
-scripts/identity.sh           the Infisical OIDC identities (plan or apply)
+scripts/identity.sh           the Infisical OIDC identities, level0 and lab (plan or apply)
 scripts/app-token.sh          a guard App installation token, from its id and key
 scripts/ci-token.sh           the same, in a job, with the key read from Infisical by OIDC
 scripts/lib.sh                shared: org, Infisical OIDC login and secret read, masking
@@ -94,15 +94,21 @@ jobs:
     uses: id4me-operations/delivery/.github/workflows/lab-deploy.yml@main
     with:
       app: <lab app>
-      identity: <its Infisical identity id>
 ```
 
-It refuses a tag whose commit is not on main, reads the app's lab deploy token
-from Infisical project lab-deploy-tokens, Production, `/<repo>`, builds and
-pushes the image to the lab registry and runs `lab deploy`. The Infisical
-identity `lab-deploy-<repo>` (`scripts/identity.sh apply lab <repo>`)
-accepts only a tag run of that repo through this workflow on this repo's main,
-and reads only `/<repo>`.
+It refuses a tag whose commit is not on main, builds the image before it
+holds any token, reads the app's lab deploy token from Infisical project
+lab-deploy-tokens, Production, `/<repo>` (the calling repository's name),
+pushes the image to the lab registry and runs `lab deploy`.
+
+One Infisical identity, id4me-operations-lab-deploy (`scripts/identity.sh
+apply lab`), serves every lab app. It accepts only a GitHub OIDC token of a
+tag run of an id4me-operations repository whose job is this workflow on this
+repo's main (`repository_owner`, `ref_type` and `job_workflow_ref`
+claims). Infisical's free plan has no path-scoped grants, so the identity may
+read the whole project; what a run reads is fixed by this workflow, which
+reads only its own repository's folder and which no other repo can change. A
+new lab app needs only its token in `/<repo>`.
 
 ## Tests
 
