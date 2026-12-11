@@ -8,32 +8,23 @@ the organisation in `docs/id4me-operations-org.md`.
 ## What is here
 
 ```
-scripts/rulesets.sh           check (read-only) every repo's rulesets against id4me-platform/github's declarations on main
 scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
-tests/run.sh                  offline checks against a fake gh, run by ci.yml
+tests/run.sh                  offline checks, run by ci.yml
 ```
 
 ## The rulesets
 
-The rulesets are declared and applied in id4me-platform/github, the
-Terraform of the id4me GitHub organisations: `rulesets/<name>.json` there
-is the body of GitHub's repository ruleset API, each repo of
-`id4me-operations/terraform.tfvars` names the rulesets it runs under, and a
-person applies them with their own login from that repo's main. Its README
-gives the rulesets' content and the route a change takes.
-
-This repo keeps the read-only drift check, which reads the declarations from
-id4me-platform/github's main:
-
-```
-scripts/rulesets.sh check [repo...]   # read-only; one line per difference, exit 1
-```
-
-With no repo named it covers every repo of the organisation that is not
-archived. The factory's doctor runs the same comparison read-only.
+The rulesets of every repo here are declared, applied and checked in
+id4me-platform/github, the Terraform of the id4me GitHub organisations:
+`rulesets/<name>.json` there is the body of GitHub's repository ruleset API,
+`id4me-operations/terraform.tfvars.json` names the rulesets each repo runs
+under, a person applies them with their own login from that repo's main, and
+`scripts/tf verify id4me-operations` there is the read-only drift check. Its
+README gives the rulesets' content and the route a change takes. The
+factory's doctor checks the live rulesets read-only too.
 
 ## Lab deploys
 
@@ -80,5 +71,4 @@ tests/run.sh
 Offline, no credentials: every script is valid, executable and
 shellcheck-clean; no file carries a comment; no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
-lab deploy runs only on a push to main; and `rulesets.sh` runs against a
-fake `gh`, as a check that never writes.
+lab deploy runs only on a push to main.
