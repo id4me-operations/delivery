@@ -31,13 +31,13 @@ if GITHUB_ACTIONS=true "$root/scripts/rulesets.sh" apply >/dev/null 2>&1; then
   echo "apply ran in a workflow"; exit 1
 fi
 [ ! -s "$FAKE/writes" ] || { echo "a refused apply wrote: $(cat "$FAKE/writes")"; exit 1; }
-"$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
+env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
 grep -qx 'POST repos/id4me-operations/dashboard/rulesets' "$FAKE/writes" || { echo "apply did not create the missing ruleset: $(cat "$FAKE/writes" 2>/dev/null)"; exit 1; }
 
 jq '.rules = [.rules[] | select(.type != "deletion")]' "$FAKE/decl/main.json" >"${api}_7.json"
 echo '[{"id":7,"name":"main","source_type":"Repository"}]' >"$api.json"
 : >"$FAKE/writes"
-"$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
+env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply dashboard >/dev/null 2>&1 || true
 grep -qx 'PUT repos/id4me-operations/dashboard/rulesets/7' "$FAKE/writes" || { echo "apply did not update the drifted ruleset: $(cat "$FAKE/writes")"; exit 1; }
 
 unset RULESETS_DIR
