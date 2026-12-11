@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="${1:?usage: review.sh <owner/repo> <pr>}"
+pr="${2:?usage: review.sh <owner/repo> <pr>}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "review: bad repo '$repo'" >&2; exit 2; }
+[[ $pr =~ ^[0-9]+$ ]] || { echo "review: bad PR number '$pr'" >&2; exit 2; }
+: "${GH_TOKEN:?GH_TOKEN (the reviewer installation token) not set}"
+bot="${REVIEW_BOT_LOGIN:-id4me-reviewer[bot]}"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+pr_json=$(gh api "repos/$repo/pulls/$pr")
+state=$(jq -r .state <<<"$pr_json")
+[ "$state" = open ] || { echo "review: $repo#$pr is $state, not open" >&2; exit 1; }
+head=$(jq -r .head.sha <<<"$pr_json")
+base=$(jq -r .base.ref <<<"$pr_json")
+[[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "review: no head commit" >&2; exit 1; }
+
+reviews=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100")
+at_head() { jq --arg c "$head" --arg b "$bot" --arg s "$1" '[.[] | select(.user.login == $b and .commit_id == $c and .state == $s)] | length' <<<"$reviews"; }
+if [ "$(at_head CHANGES_REQUESTED)" -gt 0 ]; then
+  echo "review: $bot already requested changes on $repo#$pr at ${head:0:12}; nothing to do"
+  exit 0
+fi
+if [ "$(at_head APPROVED)" -gt 0 ]; then
+  approved=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" |
+    jq -r --arg b "$bot" '[.[] | select(.context == "id4me-reviewer/approved")] | first | select(. != null and .state == "success" and .creator.login == $b) | "yes"')
+  if [ "$approved" = yes ]; then
+    echo "review: $bot already approved $repo#$pr at ${head:0:12}, with id4me-reviewer/approved there; nothing to do"
+    exit 0
+  fi
+  echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
+fi
+
+jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
+  <<<"$pr_json" >"$work/pr.json"
+gh api -H "Accept: application/vnd.github.diff" "repos/$repo/pulls/$pr" >"$work/pr.diff"
+cp "$here/criteria.md" "$work/criteria.md"
+if gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/REVIEW.md?ref=$base" >"$work/REVIEW.md" 2>/dev/null; then
+  :
+else
+  echo "(The repository has no REVIEW.md on $base.)" >"$work/REVIEW.md"
+fi
+
+why() {
+  echo "review: $1 (exit $2)" >&2
+  jq -r '"review: reviewer subtype=\(.subtype // "-") is_error=\(.is_error // "-")\nreview: reviewer said: \((.result // "") | tostring | .[0:500])"' \
+    <<<"${raw:-{\}}" >&2 2>/dev/null || printf 'review: reviewer output (not JSON): %s\n' "${raw:0:500}" >&2
+}
+st=0
+schema='{"type":"object","properties":{"decision":{"type":"string","enum":["accept","reject"]},"notes":{"type":"string"}},"required":["decision","notes"],"additionalProperties":false}'
+raw=$(cd "$work" && "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
+  --output-format json --allowedTools "Read,Grep,Glob" --model "${REVIEW_MODEL:-claude-opus-5-5}" \
+  --json-schema "$schema" </dev/null 2>"$work/reviewer.err") || st=$?
+if [ "$st" -ne 0 ]; then
+  why "the reviewer did not finish" "$st"
+  [ -s "$work/reviewer.err" ] && sed 's/^/review: reviewer stderr: /' "$work/reviewer.err" | head -20 >&2
+  exit 1
+fi
+decision=$(jq -r 'if (.is_error // false) then empty else (.structured_output.decision // empty) end' <<<"$raw" 2>/dev/null || true)
+notes=$(jq -r '.structured_output.notes // ""' <<<"$raw" 2>/dev/null || true)
+case "$decision" in
+  accept) event=APPROVE ;;
+  reject) event=REQUEST_CHANGES ;;
+  *) why "no readable verdict from the reviewer" 0; exit 1 ;;
+esac
+
+now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
+[ "$now_head" = "$head" ] || { echo "review: head moved from ${head:0:12} to ${now_head:0:12} during the review; not posting" >&2; exit 1; }
+
+body=$(printf '%s\n\n%s\n' "${notes:-No notes.}" \
+  "Independent review by the id4me-operations/delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
+jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
+  gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'
+[ "$event" = APPROVE ] || exit 3
+
+jq -n --arg u "${GITHUB_SERVER_URL:-https://github.com}/$repo/pull/$pr" \
+  '{state: "success", context: "id4me-reviewer/approved", description: "Approved by id4me-reviewer[bot]", target_url: $u}' |
+  gh api -X POST "repos/$repo/statuses/$head" --input - -q '"set status \(.context)=\(.state) at \(.url | split("/") | last | .[0:12])"' ||
+  { echo "review: approved, but could not set the id4me-reviewer/approved status on ${head:0:12}" >&2; exit 4; }

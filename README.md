@@ -2,7 +2,10 @@
 
 The id4me-operations GitHub organisation's protection: the rules every repo
 here runs under, declared as code and changed only by a pull request to this
-repo. The factory that drives these repos (id4me.operations.factory) explains
+repo. It also runs id4me's AI reviewer, the id4me-reviewer App, for every repo
+in id4me-operations and id4me-services, and holds the shared workflows and
+branch protection the id4me-services repos use. Those moved here from
+id4me-services/id4me-delivery at 9f4d406, which is archived. The factory that drives these repos (id4me.operations.factory) explains
 the organisation in `docs/id4me-operations-org.md`.
 
 ## What is here
@@ -11,10 +14,15 @@ the organisation in `docs/id4me-operations-org.md`.
 rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
 scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from delivery's main
-scripts/identity.sh           the Infisical OIDC identity of the lab deploy (plan or apply)
+scripts/identity.sh           the Infisical OIDC identities of the lab deploy and the reviewer (plan or apply)
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
+.github/workflows/pr-review.yml    dispatched: the AI review of one pull request, posted as id4me-reviewer
+.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
+review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
+actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
+protection/                   branch protection of the id4me-services repos' main (check or apply)
 tests/run.sh                  offline checks against a fake gh, run by ci.yml
 ```
 
@@ -79,13 +87,71 @@ deploy could ship a commit nobody approved, while a commit reaches main only
 through the ruleset.
 
 One Infisical identity, id4me-operations-lab-deploy (`scripts/identity.sh
-apply`), serves every lab app. It accepts only a GitHub OIDC token of a push
+apply lab-deploy`), serves every lab app. It accepts only a GitHub OIDC token of a push
 to main of an id4me-operations repository whose job is this workflow on this
 repo's main (`repository_owner`, `event_name`, `ref`, `ref_type` and
 `job_workflow_ref` claims). Infisical's free plan has no path-scoped grants,
 so the identity may read the whole project; what a run reads is fixed by this
 workflow, which reads only its own repository's folder and which no other repo
 can change. A new lab app needs only its token in `/<repo>`.
+
+## The AI reviewer (`pr-review.yml`, `review/`)
+
+The id4me-reviewer App (id 5485746, owned by id4me-operations) is the only
+approver of an id4me-operations repo and the approver id4me-services pins.
+Its approval is posted by one job, after an independent review that runs
+inside that job, so no developer, session or machine can mint one.
+
+- **Asking for a review.** Anyone with write here may dispatch it; only the
+  job can post:
+  `gh workflow run pr-review.yml -R id4me-operations/delivery -f repo=<owner/repo> -f pr=<n>`.
+- **What it reviews.** The PR's title, body and diff, against
+  `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
+  base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
+  with read-only tools on copies of those files (`review/prompt.md`).
+- **What it posts.** APPROVE, or REQUEST_CHANGES with the notes, pinned to the
+  head it reviewed, and with an APPROVE the status `id4me-reviewer/approved`
+  on that head. Nothing when the verdict is unreadable, the head moved, or
+  anything fails.
+- **Where the key lives.** Infisical project id4me-delivery-reviewer, `ci:/`:
+  `ID4ME_REVIEWER_APP_ID`, `ID4ME_REVIEWER_APP_KEY` and
+  `CLAUDE_CODE_OAUTH_TOKEN`. The identity id4me-operations-pr-reviewer
+  (`scripts/identity.sh apply reviewer`) is a viewer of it and accepts only a
+  GitHub OIDC token of a dispatch of this repo's pr-review.yml on main
+  (`repository`, `event_name`, `ref` and `job_workflow_ref` claims). The
+  apply also sets the repository variable `REVIEWER_IDENTITY_ID` the workflow
+  reads. The job runs on `ubuntu-latest`, so the key exists only in a
+  throwaway VM.
+
+## For the id4me-services repos
+
+`riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
+status, always `success`. `actions/rerun-lost` re-runs, once, a failed PR
+check job whose self-hosted runner GitHub lost, when the job is on the
+caller's allow-list. A repo calls them at `main`:
+
+```yaml
+    uses: id4me-operations/delivery/.github/workflows/riskelle.yml@main
+```
+
+```yaml
+      - uses: id4me-operations/delivery/actions/rerun-lost@main
+        with:
+          jobs: check
+```
+
+`protection/<repo>.json` declares the branch protection of an id4me-services
+repo's main, as the body of GitHub's update-branch-protection API, each check
+pinned to its app (15368 GitHub Actions, 5485746 id4me-reviewer):
+
+```
+protection/protection.sh check [<repo>...]   # read-only; exit 1 on any difference
+protection/protection.sh apply <repo>        # the operator only, from a terminal
+```
+
+`apply` needs an interactive terminal and the repo name typed back, and
+refuses a GitHub App installation token, so the reviewer can never change the
+rule that requires its approval.
 
 ## Tests
 
@@ -98,5 +164,7 @@ shellcheck-clean; no file carries a comment; the rulesets keep their
 invariants (repository rulesets on the default branch, no bypass, both statuses
 required and pinned); no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
-lab deploy runs only on a push to main; and `rulesets.sh` runs against a
-fake `gh`.
+lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
+from main; `rulesets.sh` runs against a fake `gh`; `identity.sh` runs against
+a fake Infisical and `gh`; and the review, rerun-lost and protection tests
+pass.
