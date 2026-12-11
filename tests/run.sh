@@ -16,7 +16,7 @@ if command -v shellcheck >/dev/null; then
   need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh
   need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh
 fi
-if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/rulesets" "$root/review"/*.sh "$root/actions"; then
+if grep -rnIE --exclude-dir=__pycache__ '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/rulesets" "$root/review"/*.sh "$root/actions" "$root/agent"; then
   bad "a file carries a comment"
 else
   ok
@@ -52,6 +52,9 @@ need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/wo
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
+
+never "a compiled Python file is tracked" git -C "$root" ls-files --error-unmatch '*.pyc'
+if out=$(PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$root/agent" 2>&1); then ok; else bad "agent tests: $out"; fi
 
 for t in "$root"/tests/*.test.sh "$root"/review/*.test.sh "$root"/actions/*/*.test.sh; do
   if out=$("$t" 2>&1); then ok; else bad "$(basename "$t"): $out"; fi

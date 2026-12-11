@@ -22,16 +22,16 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
 review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
+agent/                        the id4me-agent tool: agent_app.py, flow_http.py and their tests
 tests/run.sh                  offline checks against a fake gh, run by ci.yml
 ```
 
 ## GitHub organisations
 
-The model the owner accepted on 2026-12-11: id4me-operations owns id4me's
-GitHub tooling, which is the id4me-reviewer, id4me-agent and satelle Apps and
-this repo. Every other organisation, id4me-services today, uses that tooling
-and owns none of it. This repo is public so that other organisations can call
-its workflows and actions; it holds no secret.
+id4me-reviewer and id4me-agent are id4me's GitHub Apps, and satelle is
+satelle's. `gh api apps/<slug> --jq .owner.login` reads who owns each one.
+Other organisations install the Apps and call this repo's workflows and
+actions; this repo is public so that they can, and it holds no secret.
 
 Adding an organisation:
 
@@ -51,8 +51,49 @@ Done once, not per organisation:
 - the lab deploy's Infisical identity, `scripts/identity.sh apply lab-deploy`;
 - this repo public, with every outside contributor's fork pull request
   needing approval before its workflows run;
-- each App owned by id4me-operations: `gh api apps/<slug> --jq .owner.login`
-  answers who owns each one now.
+- who owns each App: `gh api apps/<slug> --jq .owner.login`.
+
+## Setting up a machine for agents
+
+Agents push branches and open pull requests as the id4me-agent App, never as
+a person, with a token minted for one repository per use that lives at most
+an hour. `agent/agent_app.py` mints it from the App's key in Infisical and is
+git's credential helper for the id4me organisations. The machine needs
+python3, git, openssl and gh, and an `infisical` sign-in (a person's login or
+a machine identity's `INFISICAL_TOKEN`) that can read Infisical project
+id4me-agent.
+
+Clone this repo to a directory that stays put, and point git at the helper for
+each organisation that has installed the App:
+
+```
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/id4me-agent
+git clone https://github.com/id4me-operations/delivery.git "$dir"
+python3 "$dir/agent/agent_app.py" setup <org>...
+```
+
+git runs the helper from that clone, so move it only by setting up again.
+Update it with `git -C "$dir" pull --ff-only`, or check out the commit your
+factory pins. `setup` writes one git config file and includes it from
+`~/.gitconfig` for every repository whose remote is in an organisation named:
+the helper, the App's bot as commit author, and https kept for those
+organisations when a `url.insteadOf` or `url.pushInsteadOf` rewrites
+github.com to ssh. It refuses when a push there would still not go over https
+through the helper.
+
+Then, as the App:
+
+```
+python3 "$dir/agent/agent_app.py" gh <org>/<repo> -- pr create ...
+git -c url.https://github.com/<org>/.insteadOf=https://github.com/<org>/ -c credential.helper= -c "credential.helper=!python3 $dir/agent/agent_app.py credential" -c credential.useHttpPath=true clone https://github.com/<org>/<repo>.git
+```
+
+`mint <org>/<repo>` shows what a token would be minted for and when it
+expires, never the token. `check` is read-only: the live App's permissions
+and owner, the rules of each organisation's default branches, and this
+machine's routing. The clone line keeps https for a repository with no remote
+yet, which setup's include does not cover. `agent_app.py --help` describes
+every command.
 
 ## The rulesets
 
@@ -125,7 +166,7 @@ can change. A new lab app needs only its token in `/<repo>`.
 
 ## The AI reviewer (`pr-review.yml`, `review/`)
 
-The id4me-reviewer App (id 5485746, owned by id4me-operations) is the only
+The id4me-reviewer App (id 5485746) is the only
 approver of an id4me-operations repo and the approver id4me-services pins.
 Its approval is posted by one job, after an independent review that runs
 inside that job, so no developer, session or machine can mint one.
