@@ -15,6 +15,7 @@ rulesets/main.json            the org ruleset on every repo's default branch
 rulesets/release-tags.json    v* tags cannot be moved or deleted
 scripts/rulesets.sh           check (read-only) or apply the rulesets on every repo, from id4me-delivery's main
 scripts/identity.sh           the Infisical OIDC identities of the lab deploy and the reviewer (plan or apply)
+scripts/lab-token.sh          stores a lab app's deploy token where lab-deploy.yml reads it, or retires a folder
 scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
@@ -169,6 +170,23 @@ so the identity may read the whole project; what a run reads is fixed by this
 workflow, which reads only its own repository's folder and which no other repo
 can change. A new lab app needs only its token in `/<repo>`.
 
+The token is stored by one script, never by hand, run from a checkout of this
+repo's main by a person or agent signed in to lab and to Infisical:
+
+```
+LAB_DEPLOY_PROJECT_ID=<lab-deploy-tokens project> scripts/lab-token.sh store <repo> <lab app>
+LAB_DEPLOY_PROJECT_ID=<lab-deploy-tokens project> scripts/lab-token.sh retire <folder>
+```
+
+`store` creates a deploy-scoped token for the lab app (`lab tokens create
+<app> --scope deploy --name github-deploy`), creates `/<repo>` in the
+Production environment when it is missing and sets `LAB_API_TOKEN` there.
+The token passes through a mode-600 file in a private temporary directory,
+removed on exit; it is never on a command line and never printed. If it
+cannot be stored, the new token is revoked. `retire` removes
+`LAB_API_TOKEN` and the folder `/<folder>`, as after a repo rename. Once
+lab trusts GitHub's OIDC token directly, the stored token goes away.
+
 ## The AI reviewer (`pr-review.yml`, `review/`)
 
 The id4me-reviewer App (id 5485746) is the only
@@ -231,4 +249,5 @@ required and pinned); no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
 from main; `rulesets.sh` runs against a fake `gh`; `identity.sh` runs against
-a fake Infisical and `gh`; and the review and rerun-lost tests pass.
+a fake Infisical and `gh`; `lab-token.sh` runs against a fake `lab` and
+`infisical` and keeps the token off every command line and out of its output; and the review and rerun-lost tests pass.
