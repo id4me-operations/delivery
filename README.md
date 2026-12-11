@@ -194,8 +194,9 @@ inside that job, so no developer, session or machine can mint one.
   GitHub OIDC token of a dispatch of this repo's pr-review.yml on main
   (`repository_id`, `repository_owner_id`, `event_name`, `ref` and
 `job_workflow_ref` claims). The repository and the organisation are bound by
-id, and `job_workflow_ref` takes any repository name with this repo's id, so
-renaming this repo or the organisation does not stop a review. The
+id; GitHub's token carries no id for the workflow file's repository, so
+`job_workflow_ref` names this repo, and a rename of this repo or the
+organisation needs `scripts/identity.sh apply reviewer` before the next review. The
   apply also sets the repository variable `REVIEWER_IDENTITY_ID` the workflow
   reads. The job runs on `ubuntu-latest`, so the key exists only in a
   throwaway VM.

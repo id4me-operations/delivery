@@ -13,6 +13,7 @@ usage() {
 mode=$1
 which=$2
 case "$mode" in plan | apply) ;; *) usage ;; esac
+case "$which" in lab-deploy | reviewer) ;; *) usage ;; esac
 
 owner_id=$("$GH" api "orgs/$ORG" --jq .id)
 repo_id=$("$GH" api "repos/$ORG/$DELIVERY_REPO" --jq .id)
@@ -33,9 +34,9 @@ case "$which" in
     name=id4me-operations-pr-reviewer
     project=$REVIEWER_PROJECT_ID
     audience=id4me-operations-pr-reviewer
-    claims=$(jq -nc --arg o "$ORG" --arg oid "$owner_id" --arg rid "$repo_id" '{
+    claims=$(jq -nc --arg o "$ORG" --arg r "$DELIVERY_REPO" --arg oid "$owner_id" --arg rid "$repo_id" '{
   repository_owner_id: $oid, repository_id: $rid, event_name: "workflow_dispatch", ref: "refs/heads/main", ref_type: "branch",
-  job_workflow_ref: ($o + "/*/.github/workflows/pr-review.yml@refs/heads/main")}')
+  job_workflow_ref: ($o + "/" + $r + "/.github/workflows/pr-review.yml@refs/heads/main")}')
     ;;
   *) usage ;;
 esac

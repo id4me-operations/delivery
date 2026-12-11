@@ -31,6 +31,7 @@ esac
 EOF
 cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+case "$1" in api) printf '%s\n' "$*" >>"$T/ghapi" ;; esac
 case "$1 $2" in
   "api orgs/id4me-operations") echo 367654536; exit 0 ;;
   "api repos/id4me-operations/id4me-delivery") echo 1492114884; exit 0 ;;
@@ -38,15 +39,17 @@ esac
 printf '%s\n' "$*" >>"$T/gh"
 EOF
 chmod +x "$T/bin/curl" "$T/bin/gh"
-reset() { : >"$T/calls"; : >"$T/bodies"; : >"$T/gh"; echo '{"identityMemberships":[]}' >"$T/members"; }
+reset() { : >"$T/calls"; : >"$T/bodies"; : >"$T/gh"; : >"$T/ghapi"; echo '{"identityMemberships":[]}' >"$T/members"; }
 fail() { echo "$1"; exit 1; }
 
 reset
 if "$root/scripts/identity.sh" plan >/dev/null 2>&1; then fail "identity.sh ran without naming an identity"; fi
+if "$root/scripts/identity.sh" plan other >/dev/null 2>&1; then fail "identity.sh ran for an unknown identity"; fi
+[ ! -s "$T/ghapi" ] || fail "identity.sh called gh before it knew the identity: $(cat "$T/ghapi")"
 
 reset
 out=$(REVIEWER_PROJECT_ID=proj-r "$root/scripts/identity.sh" plan reviewer)
-grep -q '"job_workflow_ref":"id4me-operations/\*/.github/workflows/pr-review.yml@refs/heads/main"' <<<"$out" || fail "the reviewer identity is not bound to pr-review.yml on main: $out"
+grep -q '"job_workflow_ref":"id4me-operations/id4me-delivery/.github/workflows/pr-review.yml@refs/heads/main"' <<<"$out" || fail "the reviewer identity is not bound to pr-review.yml on main: $out"
 grep -q '"event_name":"workflow_dispatch"' <<<"$out" || fail "the reviewer identity accepts more than a dispatch: $out"
 grep -q '"repository_id":"1492114884"' <<<"$out" || fail "the reviewer identity is not bound to this repository's id: $out"
 grep -q '"repository_owner_id":"367654536"' <<<"$out" || fail "the reviewer identity is not bound to the organisation's id: $out"
