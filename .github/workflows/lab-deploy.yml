@@ -1,0 +1,80 @@
+name: lab-deploy
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The lab app this repository deploys
+        required: true
+        type: string
+      config:
+        description: The app's deploy file
+        required: false
+        type: string
+        default: deploy/app.toml
+      context:
+        description: The docker build context
+        required: false
+        type: string
+        default: .
+      registry:
+        description: The lab registry
+        required: false
+        type: string
+        default: id4melabacraue.azurecr.io
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: lab-deploy-${{ inputs.app }}
+      cancel-in-progress: false
+    env:
+      LAB_NO_UPDATE_NOTICE: '1'
+    steps:
+      - name: only a push to main
+        if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::lab-deploy runs only on a push to main, the merge of an approved pull request; this run is $GITHUB_EVENT_NAME on $GITHUB_REF"
+          exit 1
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: install lab
+        run: |
+          curl -fsSL https://labs.id4me.dev/download/install.sh | bash -s -- --from https://labs.id4me.dev
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: build, push and deploy
+        env:
+          APP: ${{ inputs.app }}
+          IDENTITY: ea40c586-b136-4962-a9ad-0e0f3020653b
+          CONFIG: ${{ inputs.config }}
+          CONTEXT: ${{ inputs.context }}
+          REGISTRY: ${{ inputs.registry }}
+          PROJECT: 274d3229-01b2-422f-928a-1ccb85f9e48a
+          INFISICAL_API: https://app.infisical.com/api
+        run: |
+          set -euo pipefail
+          repo=${GITHUB_REPOSITORY#*/}
+          image="$REGISTRY/apps/$APP"
+          docker build -t "$image:$GITHUB_SHA" "$CONTEXT"
+          jwt=$(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+            curl -fsS -K - "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=id4me-operations-lab-deploy" | jq -er .value)
+          echo "::add-mask::$jwt"
+          access=$(jq -nc --arg i "$IDENTITY" --arg j "$jwt" '{identityId: $i, jwt: $j}' |
+            curl -fsS -H "Content-Type: application/json" -d @- "$INFISICAL_API/v1/auth/oidc-auth/login" | jq -er .accessToken)
+          echo "::add-mask::$access"
+          unset jwt
+          LAB_API_TOKEN=$(printf 'header = "Authorization: Bearer %s"\n' "$access" |
+            curl -fsS -K - "$INFISICAL_API/v3/secrets/raw/LAB_API_TOKEN?workspaceId=$PROJECT&environment=prod&secretPath=/$repo" |
+            jq -er .secret.secretValue)
+          echo "::add-mask::$LAB_API_TOKEN"
+          unset access
+          export LAB_API_TOKEN
+          lab auth docker --app "$APP"
+          docker push "$image:$GITHUB_SHA"
+          lab deploy --image "$APP:$GITHUB_SHA" --config "$CONFIG"
+          lab status "$APP"
