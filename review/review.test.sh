@@ -20,6 +20,7 @@ setup() {
   echo '[]' >"$T/statuses.json"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
 echo "gh $*" >>"$STUB/calls"
 args="$*"
 pr() { jq -n --arg s "$(cat "$STUB/state")" --arg h "$1" \
@@ -43,6 +44,7 @@ case "$args" in
 esac
 EOF
   cat >"$T/bin/claude" <<'EOF'
+#!/usr/bin/env bash
 echo "claude $*" >>"$STUB/calls"
 if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
 for f in pr.json pr.diff criteria.md REVIEW.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done

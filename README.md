@@ -3,8 +3,8 @@
 The id4me-operations GitHub organisation's protection: the rules every repo
 here runs under, declared as code and changed only by a pull request to this
 repo. It also runs id4me's AI reviewer, the id4me-reviewer App, for every repo
-in id4me-operations and id4me-services, and holds the shared workflows and
-branch protection the id4me-services repos use. Those moved here from
+in id4me-operations and id4me-services, and holds the shared workflows the
+id4me-services repos use. Those moved here from
 id4me-services/id4me-delivery at 9f4d406, which is archived. The factory that drives these repos (id4me.operations.factory) explains
 the organisation in `docs/id4me-operations-org.md`.
 
@@ -22,7 +22,6 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
 review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
-protection/                   branch protection of the id4me-services repos' main (check or apply)
 tests/run.sh                  offline checks against a fake gh, run by ci.yml
 ```
 
@@ -169,19 +168,6 @@ caller's allow-list. A repo calls them at `main`:
           jobs: check
 ```
 
-`protection/<repo>.json` declares the branch protection of an id4me-services
-repo's main, as the body of GitHub's update-branch-protection API, each check
-pinned to its app (15368 GitHub Actions, 5485746 id4me-reviewer):
-
-```
-protection/protection.sh check [<repo>...]   # read-only; exit 1 on any difference
-protection/protection.sh apply <repo>        # the operator only, from a terminal
-```
-
-`apply` needs an interactive terminal and the repo name typed back, and
-refuses a GitHub App installation token, so the reviewer can never change the
-rule that requires its approval.
-
 ## Tests
 
 ```
@@ -195,5 +181,4 @@ required and pinned); no workflow applies
 a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
 from main; `rulesets.sh` runs against a fake `gh`; `identity.sh` runs against
-a fake Infisical and `gh`; and the review, rerun-lost and protection tests
-pass.
+a fake Infisical and `gh`; and the review and rerun-lost tests pass.

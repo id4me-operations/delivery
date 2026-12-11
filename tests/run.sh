@@ -8,15 +8,15 @@ bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
 need() { local msg=$1; shift; if "$@" >/dev/null 2>&1; then ok; else bad "$msg"; fi; }
 never() { local msg=$1; shift; if "$@" >/dev/null 2>&1; then bad "$msg"; else ok; fi; }
 
-for f in "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/tests/fake-* "$root"/review/*.sh "$root"/actions/*/*.sh "$root"/protection/*.sh; do
+for f in "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/tests/fake-* "$root"/review/*.sh "$root"/actions/*/*.sh; do
   need "$f is not valid bash" bash -n "$f"
   need "$f is not executable" [ -x "$f" ]
 done
 if command -v shellcheck >/dev/null; then
-  need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh "$root"/protection/protection.sh
-  need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh "$root"/protection/*.test.sh
+  need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh
+  need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh
 fi
-if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/rulesets" "$root/review"/*.sh "$root/actions" "$root/protection"; then
+if grep -rnE '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/rulesets" "$root/review"/*.sh "$root/actions"; then
   bad "a file carries a comment"
 else
   ok
@@ -52,13 +52,8 @@ need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/wo
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
-for f in "$root"/protection/*.json; do
-  need "$f is not JSON" jq -e . "$f"
-  need "$f does not pin its checks to an app" jq -e '.required_status_checks.checks as $c | ([$c[] | .app_id | numbers] | length) == ($c | length)' "$f"
-  need "$f allows force pushes or deletion" jq -e '.allow_force_pushes == false and .allow_deletions == false' "$f"
-done
 
-for t in "$root"/tests/*.test.sh "$root"/review/*.test.sh "$root"/actions/*/*.test.sh "$root"/protection/*.test.sh; do
+for t in "$root"/tests/*.test.sh "$root"/review/*.test.sh "$root"/actions/*/*.test.sh; do
   if out=$("$t" 2>&1); then ok; else bad "$(basename "$t"): $out"; fi
 done
 

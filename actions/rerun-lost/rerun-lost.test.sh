@@ -11,6 +11,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 export STUB="$T" PATH="$T/bin:$PATH" GH_TOKEN=stub
 cat >"$T/bin/gh" <<'EOF'
+#!/usr/bin/env bash
 args="$*"
 case "$args" in
   *"-X POST repos/o/r/actions/jobs/"*"/rerun"*)
