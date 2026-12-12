@@ -37,7 +37,8 @@ Sort everything you find into exactly one of two lists:
 Converge with the conversation in `earlier.md`:
 
 - An earlier blocking item this diff completes, or that an answer on the PR
-  settles, is done: leave it out of both lists. Repeat it in `blocking` only
+  settles, is done: leave it out of both lists. A breach of the rules is done
+  only when the diff removes it, never by an answer. Repeat it in `blocking` only
   when it is still undone and no answer settles it; then say what is still
   missing.
 - Never repeat an earlier consideration, or a note an answer on the PR

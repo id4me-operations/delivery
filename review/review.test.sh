@@ -43,6 +43,7 @@ case "$args" in
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
   *"repos/o/r/pulls/7/comments"*) cat "$STUB/inline.json" ;;
   *"repos/o/r/issues/7/comments"*) cat "$STUB/comments.json" ;;
+  *"contents/.github/workflows?ref="*) (cd "$STUB/tree" && find .github/workflows -type f | sort | jq -R '{path: .}' | jq -s .) | jq -r '.[].path' ;;
   *"contents/.github/"*) f=$(grep -oE 'contents/[^? ]+' <<<"$args"); cat "$STUB/tree/${f#contents/}" 2>/dev/null || { echo "HTTP 404" >&2; exit 1; } ;;
   *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;
   *"repos/o/r/commits/"*"/statuses"*)
@@ -423,6 +424,16 @@ jq -n --arg b "FOLLOW-UP: first.sh:1: the earliest item" --arg l "$long" '[{user
 st=$(run)
 grep -q "FOLLOW-UP: first.sh:1: the earliest item" "$T/earlier.seen" && grep -q "the latest answer" "$T/earlier.seen" && grep -q "characters of the conversation are cut here" "$T/earlier.seen" &&
   pass "a long conversation keeps its start and its end, and says where it is cut" || bad "cut: exit $st, $(head -c 300 "$T/earlier.seen")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' .github/workflows/called.yml >"$T/files"
+wf called.yml 'on:\n  workflow_call:\npermissions: {}\njobs:\n  a:\n    permissions:\n      statuses: write\n'
+wf ci.yml 'on: [pull_request]\npermissions:\n  contents: read\njobs:\n  b:\n    uses: ./.github/workflows/called.yml\n'
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: this PR changes .github/workflows/called.yml" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a changed reusable workflow that a workflow in the repo calls locally runs from the branch" || bad "local call: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
 exit $fail

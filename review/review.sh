@@ -83,7 +83,12 @@ if [ -n "$ledger" ]; then
       f && /^[^[:space:]#]/ { f = 0 }
       f && /^[[:space:]]+[^[:space:]#]/ { match($0, /^[[:space:]]+/); if (!ind) ind = RLENGTH; if (RLENGTH == ind) { k = $0; sub(/^[[:space:]]+(-[[:space:]]*)?/, "", k); sub(/[[:space:]]*(:.*|#.*)?$/, "", k); gsub(/["\047]/, "", k); print k } }
     ' <<<"$text" | sed 's/:$//')
-    [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events" && continue
+    if [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events"; then
+      if ! grep -qx workflow_call <<<"$events"; then continue; fi
+      [ -n "${callers+x}" ] || callers=$(gh api "repos/$repo/contents/.github/workflows?ref=$head" --jq '.[].path' | while read -r p; do c=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$head") || exit 1; grep -oE 'uses:[[:space:]]*\./\.github/workflows/[^[:space:]@]+' <<<"$c" | sed -E 's#^uses:[[:space:]]*\./##' || true; done) ||
+        { unsafe="$unsafe $wf (its callers are unreadable at ${head:0:12})"; continue; }
+      grep -qxF "$wf" <<<"$callers" || continue
+    fi
     if grep -qE '(statuses|actions)["\047]?[[:space:]]*:[[:space:]]*["\047]?write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
       unsafe="$unsafe $wf"
     fi
