@@ -24,7 +24,7 @@ if [ "$method" != GET ]; then
 fi
 f="$FAKE/api/$(printf '%s' "${path%%\?*}" | tr '/' '_').json"
 [ ! -f "$f.err" ] || { cat "$f.err" >&2; exit 1; }
-[ -f "$f" ] || { echo "fake gh: no $f: Not Found (HTTP 404)" >&2; exit 1; }
+[ -f "$f" ] || { echo "fake gh: no $f" >&2; exit 1; }
 if [ -n "$query" ]; then
   jq -r "$query" "$f"
 else

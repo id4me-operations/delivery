@@ -43,7 +43,13 @@ statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") 
 risk=$(jq -s 'add // []' <<<"$statuses" |
   jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")] | first | select(. != null and .state == "success") | .description // empty') ||
   { echo "review: cannot read the riskelle status of $repo at ${head:0:12}" >&2; exit 1; }
-score="riskelle: ${risk:-not scored (no riskelle status from github-actions[bot] on ${head:0:12})}"
+if [ -z "$risk" ]; then
+  score="riskelle: not scored (no riskelle status from github-actions[bot] on ${head:0:12})"
+elif [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]; then
+  score="riskelle: $risk"
+else
+  score="riskelle: not read (the riskelle status on ${head:0:12} does not read <Level> · <total> / 100)"
+fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
 if grep -q '^\.github/' <<<"$files"; then

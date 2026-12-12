@@ -45,13 +45,20 @@ grep -qx 'PUT repos/id4me-operations/id4me-dashboard/rulesets/7' "$FAKE/writes" 
 jq '.rules = [.rules[] | select(.type != "deletion")]' "$FAKE/decl/main.json" >"${api}_7.json"
 : >"$FAKE/writes"
 rm "$caller"
+echo 'gh: Not Found (HTTP 404)' >"$caller.err"
+: >"$FAKE/posted"
 if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply to a repo with no riskelle caller succeeded: $out"; exit 1; fi
-[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset that requires riskelle to a repo with no risk.yml: $(cat "$FAKE/writes")"; exit 1; }
-grep -q 'id4me-dashboard: main: not applied: it requires riskelle, and the repo has no .github/workflows/risk.yml' <<<"$out" || { echo "apply said: $out"; exit 1; }
+grep -qx 'PUT repos/id4me-operations/id4me-dashboard/rulesets/7' "$FAKE/writes" || { echo "apply did not fix the other drift of a repo with no risk.yml: $(cat "$FAKE/writes")"; exit 1; }
+jq -se '[.[] | .rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | (index("riskelle") | not) and (index("check") != null)' "$FAKE/posted" >/dev/null ||
+  { echo "apply posted riskelle to a repo with no risk.yml: $(cat "$FAKE/posted")"; exit 1; }
+grep -q 'id4me-dashboard: main: riskelle not required: the repo has no .github/workflows/risk.yml' <<<"$out" || { echo "apply said: $out"; exit 1; }
 echo 'gh: Bad Gateway (HTTP 502)' >"$caller.err"
+: >"$FAKE/writes"
+: >"$FAKE/posted"
 if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply with an unreadable riskelle caller succeeded: $out"; exit 1; fi
-[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset while the riskelle caller could not be read: $(cat "$FAKE/writes")"; exit 1; }
-grep -q 'id4me-dashboard: main: not applied: it requires riskelle, and whether the repo.s default branch has .github/workflows/risk.yml could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
+jq -se '[.[] | .rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle") | not' "$FAKE/posted" >/dev/null ||
+  { echo "apply posted riskelle while the riskelle caller could not be read: $(cat "$FAKE/posted")"; exit 1; }
+grep -q 'id4me-dashboard: main: riskelle not required: whether the repo.s default branch has .github/workflows/risk.yml could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
 rm "$caller.err"
 echo '{"path":".github/workflows/risk.yml"}' >"$caller"
 
