@@ -80,12 +80,12 @@ if [ -n "$ledger" ]; then
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$wf?ref=$head") || { unsafe="$unsafe $wf (unreadable at ${head:0:12})"; continue; }
     triggers=$(awk '/^("?on"?|true):/ { f = 1; sub(/^[^:]*:/, ""); print; next } f && /^[^[:space:]#]/ { f = 0 } f' <<<"$text")
     grep -qE '(^|[^a-z_])(push|pull_request|pull_request_review|pull_request_review_comment|workflow_run|workflow_dispatch|schedule|issue_comment|issues|check_run|check_suite|status|merge_group|repository_dispatch|release|create|delete|label)([^a-z_]|$)' <<<"$triggers" || continue
-    if grep -qE '^[[:space:]]*(statuses|actions):[[:space:]]*write|write-all' <<<"$text" || ! grep -qE '^[[:space:]]*permissions:' <<<"$text"; then
+    if grep -qE '^[[:space:]]*(statuses|actions):[[:space:]]*write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
       unsafe="$unsafe $wf"
     fi
   done
   if [ -n "$unsafe" ]; then
-    facts=$(printf '%s\n- riskelle: fails: this PR changes%s, run from its own branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
+    facts=$(printf '%s\n- riskelle: fails: this PR changes%s, run from its own branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no top-level permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
     facts_ok=no
   elif [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
     facts=$(printf '%s\n- riskelle: holds: riskelle scored %s' "$facts" "${head:0:12}")

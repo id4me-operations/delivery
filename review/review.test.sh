@@ -375,7 +375,7 @@ st=$(lrun)
   pass "workflows on pull_request_target, or read-only, or removed, leave the riskelle fact holding" || bad "safe workflows: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
-for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write"; do
+for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull_request:\njobs:\n  a:\n    permissions:\n      contents: read\n|job-level permissions only" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write"; do
   setup '{"decision": "accept", "notes": ""}'
   ledger
   printf '%s\n' .github/workflows/x.yml >"$T/files"

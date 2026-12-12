@@ -266,8 +266,9 @@ inside that job, so no developer, session or machine can mint one.
   repo, the riskelle fact also fails when the PR adds or changes a workflow
   that runs from the PR's own branch (any trigger but `pull_request_target`
   or `workflow_call`) with a token that may write statuses or cancel runs:
-  `statuses: write`, `actions: write`, `write-all`, or no `permissions`
-  block. That is the one way a PR could cancel risk.yml's run and post its own
+  `statuses: write`, `actions: write`, `write-all`, or no top-level
+  `permissions` block. Every repo's CI refuses a workflow without one, so an
+  ordinary CI edit passes. That is the one way a PR could cancel risk.yml's run and post its own
   `riskelle` status. The gate reads it from the diff, at the head, rather than
   tying each status to its run with `actions: read`, which id4me-reviewer's
   token does not have. The fix is in the PR itself: run that workflow on
