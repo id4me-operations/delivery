@@ -50,12 +50,6 @@ elif [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]
 else
   score="riskelle: not read (the riskelle status on ${head:0:12} does not read <Level> · <total> / 100)"
 fi
-callers=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
-  --jq '.workflow_runs[] | select(.path == ".github/workflows/risk.yml" and .conclusion == "success") | .referenced_workflows[]?.path') ||
-  { echo "review: cannot read the workflow runs of $repo at ${head:0:12}" >&2; exit 1; }
-if [ -n "$risk" ] && ! grep -qxF 'id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main' <<<"$callers"; then
-  score="riskelle: not verified (no successful risk.yml run on ${head:0:12} calls id4me-operations/id4me-delivery's riskelle.yml@main)"
-fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
 if grep -q '^\.github/' <<<"$files"; then

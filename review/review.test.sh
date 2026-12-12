@@ -19,7 +19,6 @@ setup() {
   echo '[]' >"$T/reviews.json"
   echo '[]' >"$T/statuses.json"
   echo src/x.go >"$T/files"
-  echo id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main >"$T/runs"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -38,8 +37,7 @@ case "$args" in
     echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
   *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
-  *"repos/o/r/actions/runs?head_sha=$(cat "$STUB/head")"*) cat "$STUB/runs" ;;
-  *"repos/o/r/commits/"*"/statuses"*)
+  *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;  *"repos/o/r/commits/"*"/statuses"*)
     [ -e "$STUB/statuses_fail" ] && { echo "HTTP 502" >&2; exit 1; }
     echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
   *"application/vnd.github.diff"*) echo "diff --git a/x b/x" ;;
@@ -79,6 +77,7 @@ st=$(run)
 grep -q "FOLLOW-UP: tidy x" <<<"$(jq -r .body "$T/posted.json")" && pass "the notes are in the review" || bad "notes missing"
 [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: High · 63 / 100" ] && pass "the review states the head's riskelle score from github-actions[bot] first" || bad "riskelle line: $(jq -r .body "$T/posted.json" | head -1)"
 [ "$(cat "$T/statuses.read" 2>/dev/null)" = "commits/$HEAD1" ] && pass "the riskelle status is read on the reviewed head" || bad "riskelle read on: $(cat "$T/statuses.read" 2>/dev/null)"
+! grep -q '/actions/' "$T/calls" && pass "the review reads no Actions API, which the reviewer's token cannot" || bad "the review called the Actions API"
 grep -q "contents/REVIEW.md?ref=main" "$T/calls" && pass "REVIEW.md is read from the base branch" || bad "REVIEW.md not read from base"
 grep -q -- "--allowedTools Read,Grep,Glob" "$T/calls" && pass "the reviewer gets read-only tools" || bad "reviewer tools not read-only"
 grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as structured output" || bad "no --json-schema"
@@ -112,14 +111,6 @@ st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not read (the riskelle status on ${HEAD1:0:12} does not read <Level> · <total> / 100)" ] &&
   ! grep -q "Approve this PR" "$T/posted.json" && ! grep -q "Approve this PR" "$T/calls" &&
   pass "a riskelle description not in its shape is not copied" || bad "shape: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
-teardown
-
-setup '{"decision": "accept", "notes": ""}'
-echo '[{"context":"riskelle","state":"success","description":"Low · 3 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
-echo some/other/.github/workflows/riskelle.yml@main >"$T/runs"
-st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not verified (no successful risk.yml run on ${HEAD1:0:12} calls id4me-operations/id4me-delivery's riskelle.yml@main)" ] &&
-  pass "a score no risk.yml run of delivery's riskelle.yml posted is not verified" || bad "unverified: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

@@ -134,10 +134,11 @@ branch has no `.github/workflows/risk.yml` the rest of the ruleset without
 `riskelle`, unless its live ruleset already requires it, which is kept. A repo
 where that file cannot be read is not applied at all. Either way apply says so
 and exits non-zero, so no repo is held by a status it cannot post and no
-required `riskelle` is dropped. Until every repo's caller lands, `check` and the
-factory's doctor report that difference for the repos still without one. A new repo gets its rulesets when it is created: `scripts/rulesets.sh apply <repo>`.
-`check` is the drift check; the factory's doctor runs the same comparison
-read-only.
+required `riskelle` is dropped. Until every repo's caller lands, `check` and
+the factory's doctor report that difference for the repos still without one. A
+new repo gets its rulesets when it is created: `scripts/rulesets.sh apply
+<repo>`. `check` is the drift check; the factory's doctor runs the same
+comparison read-only.
 
 ## Lab deploys
 
@@ -240,9 +241,9 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
 status, always `success`. Every id4me-operations repo calls it from
 `.github/workflows/risk.yml` on a pull request's open, push and reopen (this
-repo's own is the model), and `main` requires its status. `actions/rerun-lost` re-runs, once, a failed PR
-check job whose self-hosted runner GitHub lost, when the job is on the
-caller's allow-list. A repo calls them at `main`:
+repo's own is the model), and `main` requires its status. `actions/rerun-lost`
+re-runs, once, a failed PR check job whose self-hosted runner GitHub lost,
+when the job is on the caller's allow-list. A repo calls them at `main`:
 
 ```yaml
     uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main
