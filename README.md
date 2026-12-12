@@ -256,8 +256,10 @@ repo's main, so a later change here reaches a repo only through a reviewed
 change of its pin. riskelle.yml checks out the base branch with full history
 and reads the PR's head only as commits to score, never running anything from
 it. It is given no secret, only its token's `contents: read`, `statuses: write`
-and `pull-requests: write`. Audited 2026-12-12 (sto_828c313e), as pinned:
-riskelle.yml at the pin is this tree's (no diff). It runs actions/checkout at
+and `pull-requests: write`, granted on its one job; both files declare a
+top-level `permissions: {}`. Audited 2026-12-12 (sto_828c313e), as pinned:
+riskelle.yml at the pin is this tree's but for its top-level
+`permissions: {}` (sto_828c313e), which runs nothing. It runs actions/checkout at
 08c6903 with no `ref`, which on `pull_request_target` checks out the base
 branch. bobmcallan/riskelle at 86c2ade (v0.21.0) installs the v0.21.0 release
 binary with that release's install.sh, and its scripts/github-pr.sh runs only

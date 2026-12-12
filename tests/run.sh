@@ -62,6 +62,8 @@ never "risk.yml runs on pull_request, where a PR's own copy would score it" grep
 need "risk.yml does not call riskelle.yml at a pinned commit" grep -qxE '    uses: id4me-operations/id4me-delivery/\.github/workflows/riskelle\.yml@[0-9a-f]{40}' "$root/.github/workflows/risk.yml"
 never "riskelle.yml checks out a ref of its own, which could put the PR's head in the working tree" grep -qE '^ +ref:' "$root/.github/workflows/riskelle.yml"
 never "riskelle.yml is given a secret" grep -q 'secrets' "$root/.github/workflows/risk.yml" "$root/.github/workflows/riskelle.yml"
+need "risk.yml has no top-level least-privilege permissions" grep -qxF 'permissions: {}' "$root/.github/workflows/risk.yml"
+need "riskelle.yml has no top-level least-privilege permissions" grep -qxF 'permissions: {}' "$root/.github/workflows/riskelle.yml"
 need "risk.yml cannot post the riskelle status" grep -qxF '      statuses: write' "$root/.github/workflows/risk.yml"
 
 never "a compiled Python file is tracked" git -C "$root" ls-files --error-unmatch '*.pyc'
