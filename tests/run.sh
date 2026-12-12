@@ -41,12 +41,41 @@ need "riskelle is not pinned to GitHub Actions" jq -e '.rules[] | select(.type =
 need "main does not cover the default branch" jq -e '.conditions.ref_name.include == ["~DEFAULT_BRANCH"]' "$main"
 need "main allows a merge method other than merge or squash" jq -e '.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods == ["merge","squash"]' "$main"
 
+public_patterns=(
+  -e '[A-Za-z0-9._%+-]+[@][A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.][A-Za-z]{2,}'
+  -e '\b(sto|tas|req|exe)[_][0-9a-f]{8}\b'
+  -e '\bI[D]-[0-9]+\b'
+  -e 'azurecr[.]io|dev[.]azure[.]com|visualstudio[.]com|atlassian[.]net|[.]internal\b|[.]ts[.]net\b'
+  -e 'nuc-agen[t]|agent-bo[x]|omarch[y]'
+  -e '\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b'
+  -e '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+)
+public_refs() {
+  grep -rnIE --exclude-dir=.git --exclude-dir=__pycache__ "${public_patterns[@]}" "$1" |
+    sed -E -e 's/sto[_](0123abcd|4567cdef)|\bI[D]-1\b|Mcp-Protocol-Version: [0-9-]+|X-GitHub-Api-Version": "[0-9-]+"//g' \
+      -e '/[.]github\/workflows\/lab-deploy[.]yml:[0-9]+: +(IDENTITY|PROJECT): /s/[0-9a-f-]{36}//' |
+    grep -E "${public_patterns[@]}"
+}
+if refs=$(public_refs "$root"); then
+  bad "a file carries what a public repo must not (an email, a satelle or Jira id, an internal host, a machine name, a date or an id a variable can carry): $refs"
+else
+  ok
+fi
+probe=$(mktemp -d)
+for s in "someone""@example.org" "sto""_89abcdef" "I""D-42" "x.azurecr""."io "agent-""box" "2026""-01-31" "0123abcd""-0123-4567-89ab-0123456789ab"; do
+  printf 'see %s\n' "$s" >"$probe/f"
+  need "the public check misses $s" public_refs "$probe"
+done
+rm -rf "$probe"
+
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
 never "a workflow applies a ruleset" grep -rq 'rulesets.sh apply' "$root/.github"
 never "a workflow runs on pull_request_target or workflow_run, which GitHub restricts on this public repo" grep -rqE 'pull_request_target|workflow_run' "$root/.github"
 never "a workflow other than risk.yml calls riskelle.yml" bash -c 'grep -rlF "workflows/riskelle.yml@" "$1" | grep -vqxF "$1/workflows/risk.yml"' _ "$root/.github"
 never "a workflow holds a GitHub App key" grep -rqiE 'app_key|private.key' "$root/.github"
 need "lab-deploy.yml deploys off a push to main" grep -qF "github.event_name != 'push' || github.ref != 'refs/heads/main'" "$root/.github/workflows/lab-deploy.yml"
+never "lab-deploy.yml names a registry instead of the one lab auth docker names" grep -qE 'registry:|REGISTRY' "$root/.github/workflows/lab-deploy.yml"
+need "pr-review.yml does not read the reviewer project from the repository variable" grep -qF 'REVIEWER_PROJECT_ID: ${{ vars.REVIEWER_PROJECT_ID }}' "$root/.github/workflows/pr-review.yml"
 never "lab-deploy.yml deploys a tag" grep -q 'refs/tags' "$root/.github/workflows/lab-deploy.yml"
 need "the lab identity accepts more than a push to main" grep -q 'event_name: "push", ref: "refs/heads/main", ref_type: "branch"' "$root/scripts/identity.sh"
 need "pr-review.yml runs off main" grep -qF "if: github.ref != 'refs/heads/main'" "$root/.github/workflows/pr-review.yml"

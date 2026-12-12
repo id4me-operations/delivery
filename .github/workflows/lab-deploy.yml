@@ -17,11 +17,6 @@ on:
         required: false
         type: string
         default: .
-      registry:
-        description: The lab registry
-        required: false
-        type: string
-        default: id4melabacraue.azurecr.io
 
 permissions:
   contents: read
@@ -53,14 +48,12 @@ jobs:
           IDENTITY: ea40c586-b136-4962-a9ad-0e0f3020653b
           CONFIG: ${{ inputs.config }}
           CONTEXT: ${{ inputs.context }}
-          REGISTRY: ${{ inputs.registry }}
           PROJECT: 274d3229-01b2-422f-928a-1ccb85f9e48a
           INFISICAL_API: https://app.infisical.com/api
         run: |
           set -euo pipefail
           repo=${GITHUB_REPOSITORY#*/}
-          image="$REGISTRY/apps/$APP"
-          docker build -t "$image:$GITHUB_SHA" "$CONTEXT"
+          docker build -t "$APP:$GITHUB_SHA" "$CONTEXT"
           jwt=$(printf 'header = "Authorization: Bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
             curl -fsS -K - "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=id4me-operations-lab-deploy" | jq -er .value)
           echo "::add-mask::$jwt"
@@ -74,7 +67,9 @@ jobs:
           echo "::add-mask::$LAB_API_TOKEN"
           unset access
           export LAB_API_TOKEN
-          lab auth docker --app "$APP"
-          docker push "$image:$GITHUB_SHA"
+          registry=$(lab auth docker --app "$APP" --json | jq -er .registry)
+          image="$registry/apps/$APP:$GITHUB_SHA"
+          docker tag "$APP:$GITHUB_SHA" "$image"
+          docker push "$image"
           lab deploy --image "$APP:$GITHUB_SHA" --config "$CONFIG"
           lab status "$APP"

@@ -53,20 +53,20 @@ leaks() {
 }
 
 reset
-for args in "" "store" "store id4me-agent-box" "store Bad agent-box" "store ../x agent-box" "retire" "retire a b" "other x y"; do
+for args in "" "store" "store id4me-hello" "store Bad hello" "store ../x hello" "retire" "retire a b" "other x y"; do
   if read -ra a <<<"$args" && "$root/scripts/lab-token.sh" "${a[@]}" >/dev/null 2>&1; then fail "lab-token.sh ran with '$args'"; fi
 done
 [ ! -e "$T/lab" ] && [ ! -e "$T/inf" ] || fail "a refused call reached lab or infisical"
-if LAB_DEPLOY_PROJECT_ID='' "$root/scripts/lab-token.sh" store id4me-agent-box agent-box >/dev/null 2>&1; then fail "store ran with no project"; fi
+if LAB_DEPLOY_PROJECT_ID='' "$root/scripts/lab-token.sh" store id4me-hello hello >/dev/null 2>&1; then fail "store ran with no project"; fi
 
 reset
-"$root/scripts/lab-token.sh" store id4me-agent-box agent-box >"$T/out" 2>&1 || fail "store failed: $(cat "$T/out")"
-grep -qx 'tokens create agent-box --scope deploy --name github-deploy --json' "$T/lab" || fail "store did not create a deploy token for the app: $(cat "$T/lab")"
-grep -qx 'secrets folders create --name id4me-agent-box --path / --env prod --projectId proj-l --silent' "$T/inf" || fail "store did not create the missing folder: $(cat "$T/inf")"
-grep -q '^secrets set LAB_API_TOKEN=@/dev/fd/3 --path /id4me-agent-box --env prod --projectId proj-l --silent$' "$T/inf" || fail "store did not set LAB_API_TOKEN at /id4me-agent-box in prod: $(cat "$T/inf")"
+"$root/scripts/lab-token.sh" store id4me-hello hello >"$T/out" 2>&1 || fail "store failed: $(cat "$T/out")"
+grep -qx 'tokens create hello --scope deploy --name github-deploy --json' "$T/lab" || fail "store did not create a deploy token for the app: $(cat "$T/lab")"
+grep -qx 'secrets folders create --name id4me-hello --path / --env prod --projectId proj-l --silent' "$T/inf" || fail "store did not create the missing folder: $(cat "$T/inf")"
+grep -q '^secrets set LAB_API_TOKEN=@/dev/fd/3 --path /id4me-hello --env prod --projectId proj-l --silent$' "$T/inf" || fail "store did not set LAB_API_TOKEN at /id4me-hello in prod: $(cat "$T/inf")"
 [ "$(cat "$T/stored")" = "$secret" ] || fail "the stored value is not the token, exactly"
 held
-grep -q 'stored deploy token tok-1 of lab app agent-box as LAB_API_TOKEN at /id4me-agent-box' "$T/out" || fail "store did not say what it stored: $(cat "$T/out")"
+grep -q 'stored deploy token tok-1 of lab app hello as LAB_API_TOKEN at /id4me-hello' "$T/out" || fail "store did not say what it stored: $(cat "$T/out")"
 leaks
 
 reset
@@ -76,29 +76,29 @@ leaks
 
 reset
 touch "$T/refuse-set"
-if "$root/scripts/lab-token.sh" store id4me-agent-box agent-box >"$T/out" 2>&1; then fail "store passed when the secret was not set"; fi
-grep -qx 'tokens revoke agent-box tok-1' "$T/lab" || fail "a token that was not stored was not revoked: $(cat "$T/lab")"
+if "$root/scripts/lab-token.sh" store id4me-hello hello >"$T/out" 2>&1; then fail "store passed when the secret was not set"; fi
+grep -qx 'tokens revoke hello tok-1' "$T/lab" || fail "a token that was not stored was not revoked: $(cat "$T/lab")"
 leaks
 
 for bad in no-token garbled no-id; do
   reset
   touch "$T/$bad"
-  if "$root/scripts/lab-token.sh" store id4me-agent-box agent-box >"$T/out" 2>&1; then fail "store passed when lab gave $bad"; fi
+  if "$root/scripts/lab-token.sh" store id4me-hello hello >"$T/out" 2>&1; then fail "store passed when lab gave $bad"; fi
   if grep -q 'secrets set' "$T/inf"; then fail "store wrote a secret when lab gave $bad"; fi
 done
 reset
 touch "$T/no-token"
-"$root/scripts/lab-token.sh" store id4me-agent-box agent-box >/dev/null 2>&1 || true
-grep -qx 'tokens revoke agent-box tok-1' "$T/lab" || fail "a token with an id but no value was not revoked"
+"$root/scripts/lab-token.sh" store id4me-hello hello >/dev/null 2>&1 || true
+grep -qx 'tokens revoke hello tok-1' "$T/lab" || fail "a token with an id but no value was not revoked"
 reset
 touch "$T/no-id"
-"$root/scripts/lab-token.sh" store id4me-agent-box agent-box >"$T/out" 2>&1 || true
-grep -q 'lab tokens list agent-box' "$T/out" || fail "store did not say how to find a token it could not revoke"
+"$root/scripts/lab-token.sh" store id4me-hello hello >"$T/out" 2>&1 || true
+grep -q 'lab tokens list hello' "$T/out" || fail "store did not say how to find a token it could not revoke"
 leaks
 
 reset
 touch "$T/refuse-get"
-if "$root/scripts/lab-token.sh" store id4me-agent-box agent-box >"$T/out" 2>&1; then fail "store passed when the folders could not be read"; fi
+if "$root/scripts/lab-token.sh" store id4me-hello hello >"$T/out" 2>&1; then fail "store passed when the folders could not be read"; fi
 [ ! -e "$T/lab" ] || fail "store made a token before it could read the folders"
 grep -q 'could not read the folders' "$T/out" || fail "an unreadable folder list was not named"
 

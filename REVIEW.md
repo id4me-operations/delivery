@@ -24,3 +24,8 @@ other repo's pull requests must pass. Refuse a pull request that:
 11. Lets the review read the target repo's rules from the pull request
     rather than its base branch, or post a verdict on a head it did not
     review.
+12. Adds what a public repo must not carry: an email address, a satelle or
+    Jira id, an internal host or Azure resource name, a machine name, an id
+    a repository variable can carry, a dated note, or a fact that goes stale
+    (a count, a version or what is installed where) where a command can be
+    named to read it. `tests/run.sh` refuses the patterns it can see.
