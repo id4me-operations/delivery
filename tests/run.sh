@@ -32,11 +32,12 @@ main="$root/rulesets/main.json"
 for t in deletion non_fast_forward pull_request required_status_checks; do
   need "main has no $t rule" jq -e --arg t "$t" '[.rules[].type] | index($t)' "$main"
 done
-need "main's required statuses are not all pinned to an app" jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | .integration_id | numbers] | length == 2' "$main"
-for c in check id4me-reviewer/approved; do
+need "main's required statuses are not all pinned to an app" jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | .integration_id | numbers] | length == 3' "$main"
+for c in check riskelle id4me-reviewer/approved; do
   need "main does not require $c" jq -e --arg c "$c" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index($c)' "$main"
 done
 need "id4me-reviewer/approved is not pinned to the id4me-reviewer app" jq -e '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "id4me-reviewer/approved") | .integration_id == 5485746' "$main"
+need "riskelle is not pinned to GitHub Actions" jq -e '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "riskelle") | .integration_id == 15368' "$main"
 need "main does not cover the default branch" jq -e '.conditions.ref_name.include == ["~DEFAULT_BRANCH"]' "$main"
 need "main allows a merge method other than merge or squash" jq -e '.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods == ["merge","squash"]' "$main"
 
@@ -52,6 +53,9 @@ need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/wo
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
+need "risk.yml does not run riskelle on a pull request's open, push and reopen" grep -qF 'types: [opened, synchronize, reopened]' "$root/.github/workflows/risk.yml"
+need "risk.yml does not call riskelle.yml at main" grep -qxF '    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main' "$root/.github/workflows/risk.yml"
+need "risk.yml cannot post the riskelle status" grep -qxF '      statuses: write' "$root/.github/workflows/risk.yml"
 
 never "a compiled Python file is tracked" git -C "$root" ls-files --error-unmatch '*.pyc'
 if out=$(PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$root/agent" 2>&1); then ok; else bad "agent tests: $out"; fi

@@ -1,0 +1,17 @@
+name: risk
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: risk-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  riskelle:
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main

@@ -20,7 +20,8 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
 .github/workflows/pr-review.yml    dispatched: the AI review of one pull request, posted as id4me-reviewer
-.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
+.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, called by every repo here and the id4me-services repos
+.github/workflows/risk.yml         this repo's own call of riskelle.yml on every pull request
 review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
 agent/                        the id4me-agent tool: agent_app.py, flow_http.py and their tests
@@ -108,6 +109,9 @@ needs only repo admin, not admin:org. `main`:
 - required statuses, strict, each pinned to its app (`integration_id`), so no
   other source can satisfy it:
   - `check`, the repo's own CI (GitHub Actions, 15368);
+  - `riskelle`, riskelle's score of the head, posted by the repo's
+    `.github/workflows/risk.yml` through `riskelle.yml` (GitHub Actions,
+    15368), so no pull request merges unscored;
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
     (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
     approval required;
@@ -198,6 +202,11 @@ inside that job, so no developer, session or machine can mint one.
 - **Asking for a review.** Anyone with write here may dispatch it; only the
   job can post:
   `gh workflow run pr-review.yml -R id4me-operations/id4me-delivery -f repo=<owner/repo> -f pr=<n>`.
+- **riskelle's score.** review.sh reads the head's `riskelle` status, posted
+  by github-actions[bot], hands it to the reviewer as `riskelle.txt` and
+  starts the review with it (`riskelle: <Level> · <total> / 100`, or `not
+  scored`). Owner, 2026-12-12: "riskelle needs to be part of the review, if a
+  pr is raised, riskelle is executed on the change."
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
@@ -220,10 +229,12 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
   reads. The job runs on `ubuntu-latest`, so the key exists only in a
   throwaway VM.
 
-## For the id4me-services repos
+## riskelle, and the id4me-services repos
 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
-status, always `success`. `actions/rerun-lost` re-runs, once, a failed PR
+status, always `success`. Every id4me-operations repo calls it from
+`.github/workflows/risk.yml` on a pull request's open, push and reopen (this
+repo's own is the model), and `main` requires its status. `actions/rerun-lost` re-runs, once, a failed PR
 check job whose self-hosted runner GitHub lost, when the job is on the
 caller's allow-list. A repo calls them at `main`:
 

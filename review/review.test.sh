@@ -47,7 +47,7 @@ EOF
 #!/usr/bin/env bash
 echo "claude $*" >>"$STUB/calls"
 if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
-for f in pr.json pr.diff criteria.md REVIEW.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
+for f in pr.json pr.diff criteria.md REVIEW.md riskelle.txt; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
 if [ -e "$STUB/fail" ]; then
   echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid bearer token"}'
   exit 1
@@ -65,11 +65,14 @@ teardown() { rm -rf "$T"; }
 run() { "$HERE/review.sh" "${1:-o/r}" "${2:-7}" >"$T/out" 2>&1; echo $?; }
 
 setup '{"decision": "accept", "notes": "FOLLOW-UP: tidy x"}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 1 / 100","creator":{"login":"dev"}},{"context":"riskelle","state":"success","description":"High · 63 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && pass "accept exits 0" || bad "accept exit $st: $(cat "$T/out")"
 [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "accept posts APPROVE" || bad "accept did not post APPROVE"
 [ "$(jq -r .commit_id "$T/posted.json" 2>/dev/null)" = "$HEAD1" ] && pass "pinned to the reviewed head" || bad "not pinned to the head"
 grep -q "FOLLOW-UP: tidy x" <<<"$(jq -r .body "$T/posted.json")" && pass "the notes are in the review" || bad "notes missing"
+[ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: High · 63 / 100" ] && pass "the review states the head's riskelle score from github-actions[bot] first" || bad "riskelle line: $(jq -r .body "$T/posted.json" | head -1)"
+[ "$(cat "$T/statuses.read" 2>/dev/null)" = "commits/$HEAD1" ] && pass "the riskelle status is read on the reviewed head" || bad "riskelle read on: $(cat "$T/statuses.read" 2>/dev/null)"
 grep -q "contents/REVIEW.md?ref=main" "$T/calls" && pass "REVIEW.md is read from the base branch" || bad "REVIEW.md not read from base"
 grep -q -- "--allowedTools Read,Grep,Glob" "$T/calls" && pass "the reviewer gets read-only tools" || bad "reviewer tools not read-only"
 grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as structured output" || bad "no --json-schema"
@@ -81,6 +84,12 @@ grep -q -- "--json-schema" "$T/calls" && pass "the verdict is asked for as struc
 grep -qxE "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} \(run [^)]+\)\." <<<"$(jq -r .body "$T/posted.json" | tail -1)" &&
   pass "the review names its head as the factory's readers expect" || bad "contract line: $(jq -r .body "$T/posted.json" | tail -1)"
 grep -q -- "--paginate repos/o/r/pulls/7/reviews" "$T/calls" && pass "reviews are read across pages" || bad "reviews not paginated"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not scored (no riskelle status from github-actions[bot] on ${HEAD1:0:12})" ] &&
+  pass "a head riskelle has not scored is reviewed and says so" || bad "not scored: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

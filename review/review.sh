@@ -38,6 +38,12 @@ if [ "$(at_head APPROVED)" -gt 0 ]; then
   echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
 fi
 
+risk=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100" | jq -s 'add // []' |
+  jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")] | first | select(. != null and .state == "success") | .description // empty') ||
+  { echo "review: cannot read the statuses of $repo at ${head:0:12}" >&2; exit 1; }
+score="riskelle: ${risk:-not scored (no riskelle status from github-actions[bot] on ${head:0:12})}"
+printf '%s\n' "$score" >"$work/riskelle.txt"
+
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
   <<<"$pr_json" >"$work/pr.json"
 gh api -H "Accept: application/vnd.github.diff" "repos/$repo/pulls/$pr" >"$work/pr.diff"
@@ -74,7 +80,7 @@ esac
 now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
 [ "$now_head" = "$head" ] || { echo "review: head moved from ${head:0:12} to ${now_head:0:12} during the review; not posting" >&2; exit 1; }
 
-body=$(printf '%s\n\n%s\n' "${notes:-No notes.}" \
+body=$(printf '%s\n\n%s\n\n%s\n' "$score" "${notes:-No notes.}" \
   "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'
