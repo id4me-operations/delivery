@@ -47,7 +47,7 @@ if [ -n "$("$here/ledger-project.sh" "${repo%%/*}")" ]; then
   [[ $workload =~ ^[A-Za-z0-9._-]+$ ]] || { echo "run: the job's OIDC token for satelle.dev is not a JWT" >&2; exit 1; }
   SATELLE_TOKEN=$(printf '{"workloadToken":"%s"}' "$workload" |
     curl -fsS -H "Content-Type: application/json" -d @- "${SATELLE_URL:-https://satelle.dev}/satelleserver.agents.v1.AgentService/ExchangeWorkloadToken" | jq -er .token) ||
-    { echo "run: satelle.dev refused this job's OIDC token: a read-only agent must trust repo:id4me-operations/id4me-delivery:ref:refs/heads/main" >&2; exit 1; }
+    { echo "run: satelle.dev refused this job's OIDC token: a read-only agent must trust the immutable subject repo:id4me-operations@367654536/id4me-delivery@1492114884:ref:refs/heads/main" >&2; exit 1; }
   mask "$SATELLE_TOKEN"
   unset workload
 fi

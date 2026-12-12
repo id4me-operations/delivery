@@ -248,8 +248,11 @@ inside that job, so no developer, session or machine can mint one.
   an hour. satelle.dev accepts the exchange only through the trust record of the
   read-only agent `id4me-reviewer-ledger` in the id4me-operations workspace:
   issuer `https://token.actions.githubusercontent.com`, subject
-  `repo:id4me-operations/id4me-delivery:ref:refs/heads/main`, audience
-  `satelle.dev`. The token is masked, never written, and unset for the
+  `repo:id4me-operations@367654536/id4me-delivery@1492114884:ref:refs/heads/main`,
+  audience `satelle.dev`. GitHub writes this repo's subject in its immutable
+  form, naming the organisation and the repository with their ids, so a trust
+  in the name form (`repo:id4me-operations/id4me-delivery:ref:refs/heads/main`)
+  never matches; the `sub` claim of the job's token shows the form. The token is masked, never written, and unset for the
   reviewer.
 - **Blocking items and considerations.** The reviewer sorts what it finds into
   two lists: `blocking`, what this PR must change before it lands (a breach,
@@ -367,8 +370,24 @@ at `main`:
           jobs: check
 ```
 
-The id4me-services repos call `riskelle.yml@main` on `pull_request`, and
-nothing there requires or reads the status.
+The id4me-services repos call `riskelle.yml@main` on `pull_request`. There
+id4me-reviewer reads riskelle's level to decide `id4me-reviewer/approved`
+(review.sh, for each organisation in `LEVEL_GATED_ORGS`, by default
+id4me-services; the owner is `OWNER_APPROVER`, by default bobmcallan):
+
+- at Low or approved-by-rule, its own approval sets the status, unless the
+  owner requested changes at that head;
+- at Medium or High, and for a head that is unscored, whose score is not read
+  or not trusted, or whose newest `riskelle` status is not a success (each
+  read as High), the status is set only once the owner's latest verdict is an
+  approval of that exact head, and an approval by the PR's own author does not
+  count. Until then the review is still posted, as an approval with the line
+  `riskelle <Level>: id4me-reviewer/approved waits on <owner>'s approval of
+  <head>`, and no status is set. Asked again at a head it approved, review.sh
+  sets the status once the owner's approval is in, without a second review.
+
+In id4me-operations the reviewer's approval alone sets the status at every
+level.
 
 ## Tests
 
