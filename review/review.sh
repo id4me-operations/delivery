@@ -24,7 +24,8 @@ reviews=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -s
 at_head() { jq --arg c "$head" --arg b "$bot" --arg s "$1" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == $s and ((.body // "") | contains($m)))] | length' <<<"$reviews"; }
 moved=$(jq -r --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b)] | last | select(. != null and .commit_id == $c and ((.body // "") | contains($m) | not)) | .state' <<<"$reviews")
 [ -z "$moved" ] || echo "review: $bot's $moved review is reported at ${head:0:12} but names an earlier head (a push moved it); reviewing the head"
-if [ "$(at_head CHANGES_REQUESTED)" -gt 0 ]; then
+at_fact_head() { jq --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == "CHANGES_REQUESTED" and ((.body // "") | contains($m)) and ((.body // "") | test("(^|\n)- [a-z]+: fails: ")))] | length' <<<"$reviews"; }
+if [ "$(at_head CHANGES_REQUESTED)" -gt "$(at_fact_head)" ]; then
   echo "review: $bot already requested changes on $repo#$pr at ${head:0:12}; nothing to do"
   exit 0
 fi
@@ -63,6 +64,24 @@ if grep -q '^\.github/' <<<"$files"; then
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 
+facts=""
+facts_ok=yes
+ledger=$("$here/ledger-project.sh" "${repo%%/*}")
+if [ -n "$ledger" ]; then
+  fst=0
+  facts=$(LEDGER_PROJECT="$ledger" "$here/facts.sh" "$repo" "$pr" "$(jq -r '.title // ""' <<<"$pr_json")") || fst=$?
+  [ "$fst" -le 1 ] || { echo "review: cannot read the satelle ledger for $repo#$pr; nothing posted" >&2; exit 1; }
+  [ "$fst" -eq 0 ] || facts_ok=no
+  if [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
+    facts=$(printf '%s\n- riskelle: holds: riskelle scored %s' "$facts" "${head:0:12}")
+  else
+    facts=$(printf '%s\n- riskelle: fails: %s; the newest riskelle status from github-actions[bot] on %s must be a success with a score' "$facts" "$score" "${head:0:12}")
+    facts_ok=no
+  fi
+fi
+jq -r --arg b "$bot" '[.[] | select(.user.login == $b) | (.body // "") | split("\n")[] | select(test("^\\s*FOLLOW-UP:"))] | unique | if length == 0 then "(none)" else .[] end' \
+  <<<"$reviews" >"$work/earlier.md"
+
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
   <<<"$pr_json" >"$work/pr.json"
 gh api -H "Accept: application/vnd.github.diff" "repos/$repo/pulls/$pr" >"$work/pr.diff"
@@ -80,7 +99,7 @@ why() {
 }
 st=0
 schema='{"type":"object","properties":{"decision":{"type":"string","enum":["accept","reject"]},"notes":{"type":"string"}},"required":["decision","notes"],"additionalProperties":false}'
-raw=$(cd "$work" && env -u GH_TOKEN -u GITHUB_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_TOKEN "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
+raw=$(cd "$work" && env -u GH_TOKEN -u GITHUB_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_TOKEN -u SATELLE_TOKEN "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
   --output-format json --allowedTools "Read,Grep,Glob" --model "${REVIEW_MODEL:-claude-opus-5-5}" \
   --json-schema "$schema" </dev/null 2>"$work/reviewer.err") || st=$?
 if [ "$st" -ne 0 ]; then
@@ -95,12 +114,27 @@ case "$decision" in
   reject) event=REQUEST_CHANGES ;;
   *) why "no readable verdict from the reviewer" 0; exit 1 ;;
 esac
+open=$(grep -cE '^[[:space:]]*FOLLOW-UP:' <<<"$notes" || true)
+held=""
+if [ "$facts_ok" != yes ]; then
+  held="the process facts do not all hold"
+fi
+if [ "$open" -gt 0 ]; then
+  held="${held:+$held, and }$open FOLLOW-UP(s) are open: complete them in this pull request"
+fi
+if [ -n "$held" ]; then
+  event=REQUEST_CHANGES
+fi
 
 now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
 [ "$now_head" = "$head" ] || { echo "review: head moved from ${head:0:12} to ${now_head:0:12} during the review; not posting" >&2; exit 1; }
 
-body=$(printf '%s\n\n%s\n\n%s\n' "$score" "${notes:-No notes.}" \
-  "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
+verdict=""
+[ -z "$held" ] || verdict="Changes requested: $held."
+facts_block=""
+[ -z "$facts" ] || facts_block=$(printf 'Process facts:\n%s' "$facts")
+body=$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n' "$score" "$facts_block" "$verdict" "${notes:-No notes.}" \
+  "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." | cat -s)
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'
 [ "$event" = APPROVE ] || exit 3

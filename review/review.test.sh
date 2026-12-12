@@ -51,8 +51,9 @@ EOF
   cat >"$T/bin/claude" <<'EOF'
 #!/usr/bin/env bash
 echo "claude $*" >>"$STUB/calls"
-if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
-for f in pr.json pr.diff criteria.md REVIEW.md riskelle.txt; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
+if [ -n "${SATELLE_TOKEN:-}" ] || [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then echo token >"$STUB/reviewer_token"; fi
+cp earlier.md "$STUB/earlier.seen" 2>/dev/null
+for f in pr.json pr.diff criteria.md REVIEW.md riskelle.txt earlier.md; do [ -s "$f" ] || { echo "missing $f" >&2; exit 5; }; done
 if [ -e "$STUB/fail" ]; then
   echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid bearer token"}'
   exit 1
@@ -67,15 +68,27 @@ EOF
   chmod +x "$T/bin/gh" "$T/bin/claude"
 }
 teardown() { rm -rf "$T"; }
+ledger() {
+  mkdir -p "$T/rv"
+  cp "$HERE/review.sh" "$HERE/criteria.md" "$HERE/prompt.md" "$T/rv/"
+  printf '#!/usr/bin/env bash\necho prj_test\n' >"$T/rv/ledger-project.sh"
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s %%s %%s\\n" "$LEDGER_PROJECT" "$1" "$2" "$3" >"$STUB/facts.args"\ncat "$STUB/facts"\nexit "$(cat "$STUB/facts_rc")"\n' >"$T/rv/facts.sh"
+  chmod +x "$T/rv/ledger-project.sh" "$T/rv/facts.sh"
+  printf '%s\n' "- raised: holds: x" "- proceed: holds: x" "- gates: holds: x" "- state: holds: x" >"$T/facts"
+  echo 0 >"$T/facts_rc"
+  echo '[{"context":"riskelle","state":"success","description":"Low · 4 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+}
+lrun() { SATELLE_TOKEN=stub-satelle "$T/rv/review.sh" o/r 7 >"$T/out" 2>&1; echo $?; }
 run() { "$HERE/review.sh" "${1:-o/r}" "${2:-7}" >"$T/out" 2>&1; echo $?; }
 
-setup '{"decision": "accept", "notes": "FOLLOW-UP: tidy x"}'
+setup '{"decision": "accept", "notes": "tidy x later in another story"}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 1 / 100","creator":{"login":"dev"}},{"context":"riskelle","state":"success","description":"High · 63 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && pass "accept exits 0" || bad "accept exit $st: $(cat "$T/out")"
 [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "accept posts APPROVE" || bad "accept did not post APPROVE"
 [ "$(jq -r .commit_id "$T/posted.json" 2>/dev/null)" = "$HEAD1" ] && pass "pinned to the reviewed head" || bad "not pinned to the head"
-grep -q "FOLLOW-UP: tidy x" <<<"$(jq -r .body "$T/posted.json")" && pass "the notes are in the review" || bad "notes missing"
+grep -q "tidy x later in another story" <<<"$(jq -r .body "$T/posted.json")" && pass "the notes are in the review" || bad "notes missing"
+! grep -q "Process facts" <<<"$(jq -r .body "$T/posted.json")" && pass "a repo outside id4me-operations is not checked against a ledger" || bad "facts in a review of o/r"
 [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: High · 63 / 100" ] && pass "the review states the head's riskelle score from github-actions[bot] first" || bad "riskelle line: $(jq -r .body "$T/posted.json" | head -1)"
 [ "$(cat "$T/statuses.read" 2>/dev/null)" = "commits/$HEAD1" ] && pass "the riskelle status is read on the reviewed head" || bad "riskelle read on: $(cat "$T/statuses.read" 2>/dev/null)"
 ! grep -q '/actions/' "$T/calls" && pass "the review reads no Actions API, which the reviewer's token cannot" || bad "the review called the Actions API"
@@ -237,6 +250,77 @@ teardown
 setup '{"decision": "accept", "notes": ""}'
 st=$(run 'o/r;rm -rf /' 7); [ "$st" -eq 2 ] && pass "bad repo refused" || bad "bad repo: exit $st"
 st=$(run o/r '7 --x'); [ "$st" -eq 2 ] && pass "bad PR number refused" || bad "bad PR: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+st=$(lrun)
+[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "every process fact holds and the review accepts: APPROVE" || bad "facts hold: exit $st: $(cat "$T/out")"
+[ "$(cat "$T/facts.args")" = "prj_test o/r 7 t" ] && pass "the facts are read for the PR from the ledger project of the repo" || bad "facts args: $(cat "$T/facts.args")"
+grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" && pass "the review states the riskelle fact" || bad "riskelle fact: $(jq -r .body "$T/posted.json")"
+grep -qx "Process facts:" <<<"$(jq -r .body "$T/posted.json")" && pass "the review lists the process facts" || bad "no facts block"
+[ ! -e "$T/reviewer_token" ] && pass "the ledger token does not reach the reviewer" || bad "a token reached the reviewer"
+[ -e "$T/status.json" ] && pass "approved: id4me-reviewer/approved is set" || bad "no status after facts hold"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' src/x.go .github/workflows/risk.yml >"$T/files"
+st=$(lrun)
+[ "$st" -eq 3 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = REQUEST_CHANGES ] && [ ! -e "$T/status.json" ] &&
+  grep -q -- "^- riskelle: fails: riskelle: not trusted (this PR changes .github/" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a PR that changes .github/ fails the riskelle fact: its score is not trusted" || bad "not trusted fact: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' "- raised: fails: sto_x does not claim this pull request; tag it pr:r/7" >"$T/facts"
+echo 1 >"$T/facts_rc"
+st=$(lrun)
+[ "$st" -eq 3 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = REQUEST_CHANGES ] && [ ! -e "$T/status.json" ] &&
+  pass "a process fact that fails: REQUEST_CHANGES, no status, though the code review accepts" || bad "fact fails: exit $st: $(cat "$T/out")"
+grep -q "^Changes requested: the process facts do not all hold" <<<"$(jq -r .body "$T/posted.json")" && grep -q "tag it pr:r/7" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "the change request names the failed fact" || bad "body: $(jq -r .body "$T/posted.json")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+echo '[]' >"$T/statuses.json"
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "- riskelle: fails: riskelle: not scored (no riskelle status from github-actions\[bot\] on ${HEAD1:0:12})" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a head riskelle has not scored: REQUEST_CHANGES naming riskelle" || bad "unscored: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+echo '[{"context":"riskelle","state":"failure","description":"x","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"Low · 4 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "- riskelle: fails" <<<"$(jq -r .body "$T/posted.json")" && pass "a newest riskelle status that failed: REQUEST_CHANGES" || bad "riskelle failure: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+echo 2 >"$T/facts_rc"
+st=$(lrun)
+[ "$st" -eq 1 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "an unreadable ledger: nothing posted, no reviewer run" || bad "unreadable: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"CHANGES_REQUESTED\",\"commit_id\":\"$HEAD1\",\"body\":\"Process facts:\\n- raised: fails: tag it\\n\\nIndependent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 1).\"}]" >"$T/reviews.json"
+st=$(lrun)
+[ "$st" -eq 0 ] && grep -q "^claude" "$T/calls" && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] &&
+  pass "a change request for a failed fact at the head is reviewed again once asked" || bad "fact re-review: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": "FOLLOW-UP: a.sh:3: quote the path\nthe rest is fine"}'
+printf '%s\n' "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"0000000000000000000000000000000000000000\",\"body\":\"FOLLOW-UP: b.sh:1: name the file\\nok\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 3 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = REQUEST_CHANGES ] && [ ! -e "$T/status.json" ] &&
+  pass "an open FOLLOW-UP: REQUEST_CHANGES, no status" || bad "follow-up: exit $st: $(cat "$T/out")"
+grep -q "^Changes requested: 1 FOLLOW-UP(s) are open: complete them in this pull request" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "the change request says to complete the follow-ups in the PR" || bad "follow-up body: $(jq -r .body "$T/posted.json")"
+grep -qx "FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && pass "the reviewer is given the earlier follow-ups" || bad "earlier: $(cat "$T/earlier.seen" 2>/dev/null)"
 teardown
 
 exit $fail

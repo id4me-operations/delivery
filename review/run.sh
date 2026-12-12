@@ -40,4 +40,15 @@ GH_TOKEN=$(REVIEWER_APP_ID="$REVIEWER_APP_ID" REVIEWER_APP_KEY="$REVIEWER_APP_KE
 mask "$GH_TOKEN"
 unset REVIEWER_APP_KEY REVIEWER_APP_ID
 
-GH_TOKEN="$GH_TOKEN" CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" "$here/review.sh" "$repo" "$pr"
+SATELLE_TOKEN=""
+if [ -n "$("$here/ledger-project.sh" "${repo%%/*}")" ]; then
+  workload=$(get "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${SATELLE_OIDC_AUDIENCE:-satelle.dev}" "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -er .value)
+  mask "$workload"
+  SATELLE_TOKEN=$(jq -nc --arg w "$workload" '{workloadToken: $w}' |
+    curl -fsS -H "Content-Type: application/json" -d @- "${SATELLE_URL:-https://satelle.dev}/satelleserver.agents.v1.AgentService/ExchangeWorkloadToken" | jq -er .token) ||
+    { echo "run: satelle.dev refused this job's OIDC token: a read-only agent must trust repo:id4me-operations/id4me-delivery:ref:refs/heads/main" >&2; exit 1; }
+  mask "$SATELLE_TOKEN"
+  unset workload
+fi
+
+GH_TOKEN="$GH_TOKEN" CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" SATELLE_TOKEN="$SATELLE_TOKEN" "$here/review.sh" "$repo" "$pr"
