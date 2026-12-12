@@ -129,6 +129,14 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+printf '%s\n' .github/workflows/risk.yml >"$T/files"
+st=$(RISK_ON_PULL_REQUEST=o/r run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 2 / 100 (this PR changes .github/, and o/r, being public, runs risk.yml on pull_request, so the PR's own workflows posted this status: read it against the diff)" ] &&
+  pass "a .github/ PR in the public repo, scored on pull_request, is told so" || bad "public flag: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 10 / 100","target_url":"https://github.com/id4me-operations/id4me-planning/pull/2#issuecomment-7640011200","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 10 / 100" ] &&
@@ -436,6 +444,24 @@ wf ci.yml 'on: [pull_request]\npermissions:\n  contents: read\njobs:\n  b:\n    
 st=$(lrun)
 [ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: at this head .github/workflows/called.yml run from" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "a changed reusable workflow that a workflow in the repo calls locally runs from the branch" || bad "local call: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' src/x.go >"$T/files"
+wf risk.yml 'on:\n  pull_request:\npermissions: {}\njobs:\n  riskelle:\n    permissions:\n      statuses: write\n'
+st=$(RISK_ON_PULL_REQUEST=o/r lrun)
+[ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "the public repo's own risk.yml on pull_request, unchanged by the PR, leaves the riskelle fact holding" || bad "public risk.yml: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' .github/workflows/risk.yml >"$T/files"
+wf risk.yml 'on:\n  pull_request:\npermissions: {}\njobs:\n  riskelle:\n    permissions:\n      statuses: write\n'
+st=$(RISK_ON_PULL_REQUEST=o/r lrun)
+[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: at this head .github/workflows/risk.yml run from" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a PR that changes the public repo's risk.yml fails the riskelle fact" || bad "public risk.yml changed: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

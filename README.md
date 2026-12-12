@@ -21,7 +21,8 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
 .github/workflows/pr-review.yml    dispatched: the AI review of one pull request, posted as id4me-reviewer
 .github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, called by every repo here and the id4me-services repos
-.github/workflows/risk.yml         this repo's own call of riskelle.yml on every pull request
+.github/workflows/risk.yml         this repo's own call of riskelle.yml on every pull request, on pull_request
+callers/risk.yml                   the caller every private repo copies, on pull_request_target
 review/                       the review: run.sh, app-token.sh, review.sh, facts.sh (the process facts from the satelle ledger), prompt.md, criteria.md and their tests
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
 agent/                        the id4me-agent tool: agent_app.py, flow_http.py and their tests
@@ -213,10 +214,11 @@ inside that job, so no developer, session or machine can mint one.
   by github-actions[bot], hands it to the reviewer as `riskelle.txt` and
   starts the review with it (`riskelle: <Level> · <total> / 100`, `not
   scored` or `not read`). Two different successful scores on the head read
-  `not trusted`. A PR that changes `.github/` keeps its score, which main's
-  risk.yml posted on `pull_request_target`, with a note to read any workflow
-  it adds for a step that posts statuses. Owner, 2026-12-12: "riskelle needs to
-  be part of the review, if a pr is raised, riskelle is executed on the change."
+  `not trusted`. A PR that changes `.github/` keeps its score, with a note
+  saying whether the base's risk.yml posted it on `pull_request_target` (the
+  private repos) or the PR's own on `pull_request` (this public repo). Owner,
+  2026-12-12: "riskelle needs to be part of the review, if a pr is raised,
+  riskelle is executed on the change."
 - **The PR-approve gate (id4me-operations).** Owner, 2026-12-12: "I do NOT
   care who raises or approves, I care was the process followed. I trust the
   workflow to enfoce that validation." So for a repo of id4me-operations
@@ -270,7 +272,9 @@ inside that job, so no developer, session or machine can mint one.
   `statuses: write`, `actions: write`, `write-all`, or no top-level
   `permissions` block. Every repo's CI refuses a workflow without one, so an
   ordinary CI edit passes. That is the one way a PR could cancel risk.yml's run and post its own
-  `riskelle` status. The gate reads it from the diff, at the head, rather than
+  `riskelle` status. In public id4me-delivery, whose own risk.yml runs on
+  `pull_request`, the fact skips that risk.yml while the PR leaves it
+  unchanged, and fails a PR that changes it. The gate reads it from the diff, at the head, rather than
   tying each status to its run with `actions: read`, which id4me-reviewer's
   token does not have. The fix is in the PR itself: run that workflow on
   `pull_request_target`, or give it permissions that cannot write statuses or
@@ -301,31 +305,56 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
 status, always `success`. Every id4me-operations repo calls it from
-`.github/workflows/risk.yml` on a pull request's open, push and reopen (this
-repo's own is the model, and `scripts/rulesets.sh check` flags a repo whose
-copy differs), and `main` requires its status. The status is always `success`,
-so requiring it proves that the head was scored, not that the score is low;
-id4me-reviewer weighs the score itself.
+`.github/workflows/risk.yml` on a pull request's open, push and reopen, and
+`main` requires its status. The status is always `success`, so requiring it
+proves that the head was scored, not that the score is low; id4me-reviewer
+weighs the score itself.
 
-risk.yml runs on `pull_request_target`, so GitHub takes it from the base
-branch, not from the pull request: a PR cannot change what scores it, even one
-that changes `.github/`. It calls `riskelle.yml` at a pinned commit of this
-repo's main, so a later change here reaches a repo only through a reviewed
-change of its pin. riskelle.yml checks out the base branch with full history
-and reads the PR's head only as commits to score, never running anything from
-it. It is given no secret, only its token's `contents: read`, `statuses: write`
-and `pull-requests: write`. Audited 2026-12-12 (sto_828c313e), as pinned:
-riskelle.yml at the pin is this tree's (no diff). It runs actions/checkout at
-08c6903 with no `ref`, which on `pull_request_target` checks out the base
-branch. bobmcallan/riskelle at 86c2ade (v0.21.0) installs the v0.21.0 release
-binary with that release's install.sh, and its scripts/github-pr.sh runs only
-`riskelle score --base origin/<base> --head <head sha>`, gh and jq. It posts
-the status to the head sha from the event as `<Level> · <total> / 100`, and
-nothing from the head's tree is run. tests/run.sh pins both commits, so a
-change to either is a reviewed change here, and it needs the audit again. tests/run.sh holds risk.yml as the only workflow
-here on `pull_request_target`. Because GitHub runs a `pull_request_target`
-workflow only from the base branch, the PR that adds a repo's risk.yml is not
-scored by it: each caller lands before main requires `riskelle` there.
+The private repos copy `callers/risk.yml` byte for byte, and
+`scripts/rulesets.sh check` flags a repo whose copy differs. It runs on
+`pull_request_target`, so GitHub takes it from the base branch, not from the
+pull request: a PR cannot change what scores it, even one that changes
+`.github/`. Because GitHub runs a `pull_request_target` workflow only from the
+base branch, the PR that adds a repo's caller is not scored by it: each caller
+lands before main requires `riskelle` there.
+
+This repo is public, and GitHub restricts `pull_request_target` on public
+repositories by default (an Actions policy would have to allow it; the owner
+keeps the default, 2026-12-12). So this repo's own `.github/workflows/risk.yml`
+runs on `pull_request`, and tests/run.sh holds it to `callers/risk.yml` but
+for that trigger line, and holds every workflow here off `pull_request_target`
+and `workflow_run`. A PR here runs its own copy, so its score is only as
+trustworthy as its diff. That trust rests on two things. A fork PR gets a
+read-only token, so it cannot post a status: its own run cannot post one
+either, so a fork PR here is never scored, review.sh says `not scored`, and
+once `main` requires `riskelle` it cannot merge until someone with write access
+re-opens its change from a branch in this repo. And the fact gate's riskelle rule
+(sto_088b727c) fails a PR that adds or changes a workflow running from its own
+branch with a write grant. review.sh says which case a `.github/` PR is in.
+
+Both files call `riskelle.yml` at a pinned commit of this repo's main, so a
+later change here reaches a repo only through a reviewed change of its pin.
+riskelle.yml checks out the base branch with full history and reads the PR's
+head only as commits to score, never running anything from it. It is given no
+secret, only its token's `contents: read`, `statuses: write` and
+`pull-requests: write`, granted on its one job. risk.yml, callers/risk.yml and
+riskelle.yml declare a top-level `permissions: {}`.
+
+Audited 2026-12-12 (sto_828c313e), as pinned. riskelle.yml at the pin is this
+tree's but for its top-level `permissions: {}`, which runs nothing. It runs
+actions/checkout at 08c6903 with no `ref`, which checks out the base branch on
+`pull_request_target` and the merge ref on `pull_request`. bobmcallan/riskelle
+at 86c2ade (v0.21.0) installs the v0.21.0 release binary with that release's
+install.sh. Its scripts/github-pr.sh runs only `riskelle score --base
+origin/<base> --head <head sha>`, gh and jq, posts the status to the head sha
+from the event as `<Level> · <total> / 100`, and runs nothing from the head's
+tree. riskelle reads no configuration from the working tree either: its only
+repo setting, `.risk/rules.json`, is read from the base commit's objects. Its
+report names the commit it was read at, the base's, so the merge tree that
+`pull_request` checks out here cannot change how a PR is scored (riskelle's
+README, Rules; seen in a local v0.21.0 run against id4me-labs, whose report read
+"rules `.risk/rules.json` at" the base commit). tests/run.sh pins both commits, so a change to either is a reviewed
+change here, and it needs the audit again.
 
 `actions/rerun-lost` re-runs, once, a failed PR check job whose self-hosted
 runner GitHub lost, when the job is on the caller's allow-list. A repo calls it
