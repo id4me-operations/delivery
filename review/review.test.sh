@@ -18,6 +18,7 @@ setup() {
   echo "$HEAD1" >"$T/head_after"
   echo '[]' >"$T/reviews.json"
   echo '[]' >"$T/statuses.json"
+  echo src/x.go >"$T/files"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -35,7 +36,10 @@ case "$args" in
     cat >"$STUB/posted.json"
     echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
   *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
-  *"repos/o/r/commits/"*"/statuses"*) echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
+  *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
+  *"repos/o/r/commits/"*"/statuses"*)
+    [ -e "$STUB/statuses_fail" ] && { echo "HTTP 502" >&2; exit 1; }
+    echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
   *"application/vnd.github.diff"*) echo "diff --git a/x b/x" ;;
   *"contents/REVIEW.md?ref=main"*) echo "repo rules" ;;
   *"repos/o/r/pulls/7 -q .head.sha"*) cat "$STUB/head_after" ;;
@@ -90,6 +94,20 @@ setup '{"decision": "accept", "notes": ""}'
 st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not scored (no riskelle status from github-actions[bot] on ${HEAD1:0:12})" ] &&
   pass "a head riskelle has not scored is reviewed and says so" || bad "not scored: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+printf '%s\n' src/x.go .github/workflows/risk.yml >"$T/files"
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 2 / 100 (this PR changes .github/, so its own workflows may have posted this status: read it against the diff)" ] &&
+  pass "a PR that changes .github/ has its score flagged" || bad "flag: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+: >"$T/statuses_fail"
+st=$(run)
+[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && pass "a failed statuses read: nothing posted, no reviewer run" || bad "statuses read failure: exit $st"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

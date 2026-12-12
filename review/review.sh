@@ -42,6 +42,11 @@ risk=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100" | jq 
   jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")] | first | select(. != null and .state == "success") | .description // empty') ||
   { echo "review: cannot read the statuses of $repo at ${head:0:12}" >&2; exit 1; }
 score="riskelle: ${risk:-not scored (no riskelle status from github-actions[bot] on ${head:0:12})}"
+files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
+  { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
+if grep -q '^\.github/' <<<"$files"; then
+  score="$score (this PR changes .github/, so its own workflows may have posted this status: read it against the diff)"
+fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \

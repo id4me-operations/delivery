@@ -82,12 +82,22 @@ check() {
   return "$rc"
 }
 
+unposted() {
+  jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle")' "$2" >/dev/null || return 1
+  ! "$GH" api "repos/$ORG/$1/contents/.github/workflows/risk.yml" --jq .path </dev/null >/dev/null 2>&1
+}
+
 apply() {
   [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
-  local repo decl name id
+  local repo decl name id held=0 rc=0
   for repo in $(repos "$@"); do
     for decl in "$dir"/*.json; do
       name=$(jq -er .name "$decl")
+      if unposted "$repo" "$decl"; then
+        echo "$repo: $name: not applied: it requires riskelle, and the repo has no .github/workflows/risk.yml on its default branch to post it"
+        held=1
+        continue
+      fi
       id=$(live_id "$repo" "$name")
       if [ -z "$id" ]; then
         "$GH" api -X POST "repos/$ORG/$repo/rulesets" --input "$decl" >/dev/null
@@ -100,7 +110,9 @@ apply() {
       fi
     done
   done
-  check "$@"
+  check "$@" || rc=$?
+  [ "$held" -eq 0 ] || [ "$rc" -ne 0 ] || rc=1
+  return "$rc"
 }
 
 command -v jq >/dev/null || { echo "needs jq" >&2; exit 2; }
