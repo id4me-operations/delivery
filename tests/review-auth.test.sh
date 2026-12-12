@@ -114,4 +114,6 @@ done
 rm -f "$T/review.args"
 if run id4me-operations/r; then fail "run.sh went on when satelle.dev refused the exchange"; fi
 grep -q 'satelle.dev refused this job' "$T/out" || fail "run.sh did not say satelle.dev refused: $(cat "$T/out")"
+if GITHUB_REPOSITORY=o/d GITHUB_REPOSITORY_OWNER_ID=11 GITHUB_REPOSITORY_ID=22 GITHUB_REF=refs/heads/main run id4me-operations/r; then fail "run.sh went on when satelle.dev refused the exchange"; fi
+grep -qF "a read-only agent must trust this job's immutable subject repo:o@11/d@22:ref:refs/heads/main" "$T/out" || fail "run.sh did not name the job's immutable subject from GitHub's variables: $(cat "$T/out")"
 [ ! -e "$T/review.args" ] || fail "run.sh reviewed with no ledger token"

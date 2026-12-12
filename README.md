@@ -248,11 +248,13 @@ inside that job, so no developer, session or machine can mint one.
   an hour. satelle.dev accepts the exchange only through the trust record of the
   read-only agent `id4me-reviewer-ledger` in the id4me-operations workspace:
   issuer `https://token.actions.githubusercontent.com`, subject
-  `repo:id4me-operations@367654536/id4me-delivery@1492114884:ref:refs/heads/main`,
+  `repo:id4me-operations@<org-id>/id4me-delivery@<repo-id>:ref:refs/heads/main`,
   audience `satelle.dev`. GitHub writes this repo's subject in its immutable
   form, naming the organisation and the repository with their ids, so a trust
   in the name form (`repo:id4me-operations/id4me-delivery:ref:refs/heads/main`)
-  never matches; the `sub` claim of the job's token shows the form. The token is masked, never written, and unset for the
+  never matches. `gh api repos/id4me-operations/id4me-delivery --jq
+  '"\(.owner.id) \(.id)"'` reads the two ids, and run.sh names the whole
+  subject when the exchange is refused. The token is masked, never written, and unset for the
   reviewer.
 - **Blocking items and considerations.** The reviewer sorts what it finds into
   two lists: `blocking`, what this PR must change before it lands (a breach,
