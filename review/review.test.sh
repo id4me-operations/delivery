@@ -37,7 +37,8 @@ case "$args" in
     echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
   *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
-  *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;  *"repos/o/r/commits/"*"/statuses"*)
+  *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;
+  *"repos/o/r/commits/"*"/statuses"*)
     [ -e "$STUB/statuses_fail" ] && { echo "HTTP 502" >&2; exit 1; }
     echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
   *"application/vnd.github.diff"*) echo "diff --git a/x b/x" ;;
@@ -116,8 +117,15 @@ teardown
 setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"pending","description":"scoring","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"Medium · 30 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Medium · 30 / 100" ] &&
-  pass "a pending re-run does not hide the head's score" || bad "pending: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Medium · 30 / 100 (the newest riskelle status on ${HEAD1:0:12} is pending)" ] &&
+  pass "a pending re-run does not hide the head's score, and is named" || bad "pending: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"failure","description":"riskelle failed","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not scored (no riskelle status from github-actions[bot] on ${HEAD1:0:12}) (the newest riskelle status on ${HEAD1:0:12} is failure)" ] &&
+  pass "a failed riskelle run is named" || bad "failure: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

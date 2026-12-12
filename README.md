@@ -241,9 +241,11 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
 status, always `success`. Every id4me-operations repo calls it from
 `.github/workflows/risk.yml` on a pull request's open, push and reopen (this
-repo's own is the model), and `main` requires its status. `actions/rerun-lost`
-re-runs, once, a failed PR check job whose self-hosted runner GitHub lost,
-when the job is on the caller's allow-list. A repo calls them at `main`:
+repo's own is the model), and `main` requires its status. The status is always
+`success`, so requiring it proves that the head was scored, not that the score
+is low; id4me-reviewer weighs the score itself. `actions/rerun-lost` re-runs,
+once, a failed PR check job whose self-hosted runner GitHub lost, when the job
+is on the caller's allow-list. A repo calls them at `main`:
 
 ```yaml
     uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main

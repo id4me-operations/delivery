@@ -40,15 +40,19 @@ fi
 
 statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") ||
   { echo "review: cannot read the statuses of $repo at ${head:0:12}" >&2; exit 1; }
-risk=$(jq -s 'add // []' <<<"$statuses" |
-  jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]" and .state == "success")] | first | .description // empty') ||
+ours=$(jq -s 'add // [] | [.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")]' <<<"$statuses") ||
   { echo "review: cannot read the riskelle status of $repo at ${head:0:12}" >&2; exit 1; }
+risk=$(jq -r '[.[] | select(.state == "success")] | first | .description // empty' <<<"$ours")
+newest=$(jq -r 'first | .state // empty' <<<"$ours")
 if [ -z "$risk" ]; then
   score="riskelle: not scored (no riskelle status from github-actions[bot] on ${head:0:12})"
 elif [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]; then
   score="riskelle: $risk"
 else
   score="riskelle: not read (the riskelle status on ${head:0:12} does not read <Level> · <total> / 100)"
+fi
+if [ -n "$newest" ] && [ "$newest" != success ]; then
+  score="$score (the newest riskelle status on ${head:0:12} is $newest)"
 fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }

@@ -78,3 +78,9 @@ cp "$root/rulesets/main.json" "$FAKE/api/repos_id4me-operations_id4me-delivery_c
 jq '. + {id: 7, source_type: "Repository"}' "$root/rulesets/main.json" >"${api}_7.json"
 out=$("$root/scripts/rulesets.sh" check id4me-dashboard) || { echo "the declarations on main were not read: $out"; exit 1; }
 grep -q 'repos/id4me-operations/id4me-delivery/contents/rulesets/main.json?ref=main' "$FAKE/calls" || { echo "check did not read id4me-delivery's main"; exit 1; }
+: >"$FAKE/writes"
+: >"$FAKE/calls"
+out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1) || { echo "apply from the declarations on main failed: $out"; exit 1; }
+grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "apply said: $out"; exit 1; }
+grep -q 'repos/id4me-operations/id4me-delivery/contents/rulesets/main.json?ref=main' "$FAKE/calls" || { echo "apply did not read id4me-delivery's main"; exit 1; }
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a matching ruleset: $(cat "$FAKE/writes")"; exit 1; }
