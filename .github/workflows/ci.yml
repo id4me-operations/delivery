@@ -17,5 +17,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: every workflow declares top-level permissions that cannot write statuses or actions (job-level grants are id4me-reviewer's riskelle gate)
+        run: |
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = []
+          for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")):
+              try:
+                  with open(path) as f:
+                      doc = yaml.safe_load(f)
+              except yaml.YAMLError as e:
+                  bad.append(f"{path}: not one readable YAML document: {e}")
+                  continue
+              if not isinstance(doc, dict) or "permissions" not in doc:
+                  bad.append(f"{path}: no top-level permissions block")
+                  continue
+              perms = doc["permissions"] or {}
+              if perms == "write-all" or (isinstance(perms, dict) and any(perms.get(k) == "write" for k in ("statuses", "actions"))):
+                  bad.append(f"{path}: its top-level permissions may write statuses or actions")
+          print("\n".join(bad) or "every workflow declares least-privilege top-level permissions")
+          sys.exit(1 if bad else 0)
+          PY
       - name: tests
         run: tests/run.sh
