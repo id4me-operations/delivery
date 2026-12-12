@@ -108,7 +108,7 @@ jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --
    ($c[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: "comment", body}),
    ($i[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
   | sort_by(.at) | if length == 0 then "(none)" else .[] | "### \(.what), by \(.who) \(.at)\n\n\(.body // "")\n" end' |
-  tail -c 100000 >"$work/earlier.md"
+  awk -v max=100000 '{ all = all $0 "\n" } END { n = length(all); if (n <= max) { printf "%s", all } else { printf "%s\n(%d characters of the conversation are cut here)\n\n%s", substr(all, 1, max / 2), n - max, substr(all, n - max / 2 + 1) } }' >"$work/earlier.md"
 rm -f "$work/reviews.json" "$work/comments.json" "$work/inline.json"
 
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \

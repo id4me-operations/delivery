@@ -389,12 +389,15 @@ wf ci.yml 'on: [push, pull_request]\npermissions:\n  contents: read\njobs: {}\n'
 printf '%s\n' .github/workflows/call.yml .github/workflows/inline.yml >>"$T/files"
 wf call.yml 'on:\n  workflow_call:\n    inputs:\n      push:\n        type: string\njobs:\n  a:\n    permissions:\n      statuses: write\n'
 wf inline.yml 'on: [pull_request_target]\njobs:\n  a:\n    permissions:\n      statuses: write\n'
+printf '%s\n' .github/workflows/quoted.yml .github/workflows/listed.yml >>"$T/files"
+wf quoted.yml '"on":\n  pull_request_target:\n    types: [opened]\njobs:\n  a:\n    permissions:\n      statuses: write\n'
+wf listed.yml 'on:\n  - pull_request_target\njobs:\n  a:\n    permissions:\n      statuses: write\n'
 st=$(lrun)
 [ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "workflows on pull_request_target, or read-only, or removed, leave the riskelle fact holding" || bad "safe workflows: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
-for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull_request:\njobs:\n  a:\n    permissions:\n      contents: read\n|job-level permissions only" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write" "on:\n  pull_request:\npermissions: {contents: read, statuses: write}\n|flow-style statuses write" "on:\n  pull_request:\npermissions:\n  statuses: \"write\"\n|quoted write" "on:\n  pull_request_target:\n  merge_queue_new_event:\npermissions:\n  statuses: write\n|an event not on the allow-list"; do
+for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull_request:\njobs:\n  a:\n    permissions:\n      contents: read\n|job-level permissions only" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write" "on:\n  pull_request:\npermissions: {contents: read, statuses: write}\n|flow-style statuses write" "on:\n  pull_request:\npermissions:\n  statuses: \"write\"\n|quoted write" "on:\n  pull_request_target:\n  merge_queue_new_event:\npermissions:\n  statuses: write\n|an event not on the allow-list" "on:\n  - pull_request_target\n  - push\npermissions:\n  actions: write\n|a listed push" "on: push\njobs: {}\n|a scalar push with no permissions" "name: x\njobs: {}\n|no on key at all"; do
   setup '{"decision": "accept", "notes": ""}'
   ledger
   printf '%s\n' .github/workflows/x.yml >"$T/files"
@@ -412,6 +415,14 @@ printf '%s\n' .github/workflows/gone.yml >"$T/files"
 st=$(lrun)
 [ "$st" -eq 3 ] && grep -q -- "gone.yml (unreadable at" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "a changed workflow that cannot be read fails closed" || bad "unreadable workflow: exit $st"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+long=$(head -c 120000 /dev/zero | tr '\0' x)
+jq -n --arg b "FOLLOW-UP: first.sh:1: the earliest item" --arg l "$long" '[{user: {login: "dev"}, created_at: "2026-12-12T01:00:00Z", body: $b}, {user: {login: "dev"}, created_at: "2026-12-12T02:00:00Z", body: $l}, {user: {login: "dev"}, created_at: "2026-12-12T03:00:00Z", body: "the latest answer"}]' >"$T/comments.json"
+st=$(run)
+grep -q "FOLLOW-UP: first.sh:1: the earliest item" "$T/earlier.seen" && grep -q "the latest answer" "$T/earlier.seen" && grep -q "characters of the conversation are cut here" "$T/earlier.seen" &&
+  pass "a long conversation keeps its start and its end, and says where it is cut" || bad "cut: exit $st, $(head -c 300 "$T/earlier.seen")"
 teardown
 
 exit $fail

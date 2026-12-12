@@ -34,6 +34,9 @@ case "$url" in
 esac
 EOF
 chmod +x "$T/bin/curl"
+realjq=$(PATH=${PATH#"$T/bin:"} command -v jq)
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$T/jqargv"\nexec %s "$@"\n' "$realjq" >"$T/bin/jq"
+chmod +x "$T/bin/jq"
 fail() { echo "$1"; exit 1; }
 
 key=$(cat "$T/key.pem")
@@ -63,9 +66,12 @@ printf '%s %s\n' "$1" "$2" >"$T/review.args"
 EOF
 chmod +x "$T/review/run.sh" "$T/review/app-token.sh" "$T/review/review.sh" "$T/review/ledger-project.sh"
 secrets() { jq -n --arg k "$key" --arg o "$1" '{secrets: [{secretKey: "ID4ME_REVIEWER_APP_ID", secretValue: "123"}, {secretKey: "ID4ME_REVIEWER_APP_KEY", secretValue: $k}, {secretKey: "CLAUDE_CODE_OAUTH_TOKEN", secretValue: $o}]}' >"$T/secrets.json"; }
-run() { : >"$T/argv"; : >"$T/headers"; : >"$T/bodies"
+run() { : >"$T/argv"; : >"$T/headers"; : >"$T/bodies"; : >"$T/jqargv"
+  local s=0
   ACTIONS_ID_TOKEN_REQUEST_URL='https://oidc.test/token?x=1' ACTIONS_ID_TOKEN_REQUEST_TOKEN=gha-request-1 \
-    REVIEWER_IDENTITY_ID=ident-1 REVIEWER_PROJECT_ID=proj-1 "$T/review/run.sh" "${1:-o/r}" 7 >"$T/out" 2>&1; }
+    REVIEWER_IDENTITY_ID=ident-1 REVIEWER_PROJECT_ID=proj-1 "$T/review/run.sh" "${1:-o/r}" 7 >"$T/out" 2>&1 || s=$?
+  cp "$T/jqargv" "$T/jqrun"
+  return "$s"; }
 
 secrets claude-oauth-1
 run || fail "run.sh failed: $(cat "$T/out")"
@@ -102,6 +108,7 @@ grep -qx 'SATELLE_TOKEN=sat-ledger-1' "$T/review.env" || fail "review.sh did not
 for s in oidc-sat-1 sat-ledger-1; do
   grep -qx "::add-mask::$s" "$T/out" || fail "run.sh did not mask $s"
   if grep -q -- "$s" "$T/argv"; then fail "$s reached curl's argv"; fi
+  if grep -q -- "$s" "$T/jqrun"; then fail "$s reached jq's argv"; fi
 done
 : >"$T/sat_refuse"
 rm -f "$T/review.args"
