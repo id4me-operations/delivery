@@ -26,6 +26,7 @@ setup() {
   cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB/calls"
+env | grep '^SATELLE_TOKEN=' >>"$STUB/gh.env"
 args="$*"
 pr() { jq -n --arg s "$(cat "$STUB/state")" --arg h "$1" \
   '{state:$s, number:7, title:"t", body:"b", user:{login:"dev"}, base:{ref:"main", repo:{full_name:"o/r"}}, head:{sha:$h}}'; }
@@ -80,7 +81,7 @@ ledger() {
   mkdir -p "$T/rv"
   cp "$HERE/review.sh" "$HERE/criteria.md" "$HERE/prompt.md" "$T/rv/"
   printf '#!/usr/bin/env bash\necho prj_test\n' >"$T/rv/ledger-project.sh"
-  printf '#!/usr/bin/env bash\nprintf "%%s %%s %%s %%s\\n" "$LEDGER_PROJECT" "$1" "$2" "$3" >"$STUB/facts.args"\ncat "$STUB/facts"\nexit "$(cat "$STUB/facts_rc")"\n' >"$T/rv/facts.sh"
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s %%s %%s\\n" "$LEDGER_PROJECT" "$1" "$2" "$3" >"$STUB/facts.args"\nenv | grep "^SATELLE_TOKEN=" >"$STUB/facts.env"\ncat "$STUB/facts"\nexit "$(cat "$STUB/facts_rc")"\n' >"$T/rv/facts.sh"
   chmod +x "$T/rv/ledger-project.sh" "$T/rv/facts.sh"
   printf '%s\n' "- raised: holds: x" "- proceed: holds: x" "- gates: holds: x" "- state: holds: x" >"$T/facts"
   echo 0 >"$T/facts_rc"
@@ -444,6 +445,19 @@ wf old-ci.yml 'on: [pull_request]\npermissions:\n  statuses: write\njobs: {}\n'
 st=$(lrun)
 [ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: at this head .github/workflows/old-ci.yml run from" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "an unchanged branch-run workflow with a write grant fails the riskelle fact too" || bad "unchanged unsafe: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": "Changes requested: the process facts do not all hold.", "blocking": ["a.sh:1: fix it"]}'
+st=$(run)
+[ "$(grep -c "^Changes requested: the process facts do not all hold\.$" <<<"$(jq -r .body "$T/posted.json")")" -eq 0 ] &&
+  pass "the model's text cannot write the facts-only verdict line" || bad "verdict line from notes: $(jq -r .body "$T/posted.json")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+st=$(lrun)
+grep -qx 'SATELLE_TOKEN=stub-satelle' "$T/facts.env" && ! grep -q 'SATELLE_TOKEN' "$T/gh.env" &&
+  pass "the ledger token reaches facts.sh and no other command" || bad "token scope: facts $(grep SATELLE "$T/facts.env" 2>/dev/null), gh $(grep SATELLE "$T/gh.env" 2>/dev/null)"
 teardown
 
 exit $fail

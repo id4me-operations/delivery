@@ -8,6 +8,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ $pr =~ ^[0-9]+$ ]] || { echo "review: bad PR number '$pr'" >&2; exit 2; }
 : "${GH_TOKEN:?GH_TOKEN (the reviewer installation token) not set}"
 bot="${REVIEW_BOT_LOGIN:-id4me-reviewer[bot]}"
+ledger_token="${SATELLE_TOKEN:-}"
+unset SATELLE_TOKEN
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -70,7 +72,8 @@ facts_ok=yes
 ledger=$("$here/ledger-project.sh" "${repo%%/*}")
 if [ -n "$ledger" ]; then
   fst=0
-  facts=$(LEDGER_PROJECT="$ledger" "$here/facts.sh" "$repo" "$pr" "$(jq -r '.title // ""' <<<"$pr_json")") || fst=$?
+  facts=$(SATELLE_TOKEN="$ledger_token" LEDGER_PROJECT="$ledger" "$here/facts.sh" "$repo" "$pr" "$(jq -r '.title // ""' <<<"$pr_json")") || fst=$?
+  unset ledger_token
   [ "$fst" -le 1 ] || { echo "review: cannot read the satelle ledger for $repo#$pr; nothing posted" >&2; exit 1; }
   [ "$fst" -eq 0 ] || facts_ok=no
   unsafe=""
@@ -147,8 +150,9 @@ fi
 decision=$(jq -r 'if (.is_error // false) then empty else (.structured_output.decision // empty) end' <<<"$raw" 2>/dev/null || true)
 notes=$(jq -r '.structured_output.notes // ""' <<<"$raw" 2>/dev/null || true)
 notes=${notes//FOLLOW-UP/follow-up}
-blocking=$(jq -r '.structured_output.blocking // [] | .[] | gsub("[\r\n]+"; " ") | sub("^[[:space:]]*FOLLOW-UP:[[:space:]]*"; "") | "FOLLOW-UP: " + .' <<<"$raw" 2>/dev/null || true)
-considerations=$(jq -r '.structured_output.considerations // [] | .[] | gsub("[\r\n]+"; " ") | gsub("FOLLOW-UP"; "follow-up") | "- " + .' <<<"$raw" 2>/dev/null || true)
+notes=${notes//Changes requested:/changes requested:}
+blocking=$(jq -r '.structured_output.blocking // [] | .[] | gsub("[\r\n]+"; " ") | sub("^[[:space:]]*FOLLOW-UP:[[:space:]]*"; "") | gsub("Changes requested:"; "changes requested:") | "FOLLOW-UP: " + .' <<<"$raw" 2>/dev/null || true)
+considerations=$(jq -r '.structured_output.considerations // [] | .[] | gsub("[\r\n]+"; " ") | gsub("FOLLOW-UP"; "follow-up") | gsub("Changes requested:"; "changes requested:") | "- " + .' <<<"$raw" 2>/dev/null || true)
 case "$decision" in
   accept) event=APPROVE ;;
   reject) event=REQUEST_CHANGES ;;
