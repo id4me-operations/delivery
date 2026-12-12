@@ -130,9 +130,11 @@ scripts/rulesets.sh apply [repo...]   # refused in a workflow; creates or update
 
 With no repo named, both cover every repo of the organisation that is not
 archived. While `main` requires `riskelle`, `apply` gives a repo whose default
-branch has no `.github/workflows/risk.yml` (or where that cannot be read) the
-rest of the ruleset without `riskelle`, says so and exits non-zero, so no repo
-is held by a status it cannot post. A new repo gets its rulesets when it is created: `scripts/rulesets.sh apply <repo>`.
+branch has no `.github/workflows/risk.yml` the rest of the ruleset without
+`riskelle`, unless its live ruleset already requires it, which is kept. A repo
+where that file cannot be read is not applied at all. Either way apply says so
+and exits non-zero, so no repo is held by a status it cannot post and no
+required `riskelle` is dropped. A new repo gets its rulesets when it is created: `scripts/rulesets.sh apply <repo>`.
 `check` is the drift check; the factory's doctor runs the same comparison
 read-only.
 

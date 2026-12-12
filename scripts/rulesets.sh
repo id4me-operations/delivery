@@ -82,9 +82,12 @@ check() {
   return "$rc"
 }
 
+requires_riskelle() {
+  jq -e '[.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle")' >/dev/null
+}
+
 riskelle_caller() {
   local out
-  jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle")' "$2" >/dev/null || { echo present; return; }
   if out=$("$GH" api "repos/$ORG/$1/contents/.github/workflows/risk.yml" --jq .path </dev/null 2>&1); then
     echo present
   elif grep -q 'HTTP 404' <<<"$out"; then
@@ -96,24 +99,31 @@ riskelle_caller() {
 
 apply() {
   [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
-  local repo decl name id held=0 rc=0 why
-  local bare
+  local repo decl name id held=0 rc=0 caller bare
   bare=$(mktemp -d)
   for repo in $(repos "$@"); do
+    caller=""
     for decl in "$dir"/*.json; do
       name=$(jq -er .name "$decl")
-      why=""
-      case $(riskelle_caller "$repo" "$decl") in
-        missing) why="the repo has no .github/workflows/risk.yml on its default branch to post it" ;;
-        unread) why="whether the repo's default branch has .github/workflows/risk.yml could not be read" ;;
-      esac
-      if [ -n "$why" ]; then
-        jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= map(select(.context != "riskelle"))' "$decl" >"$bare/$name.json"
-        decl="$bare/$name.json"
-        echo "$repo: $name: riskelle not required: $why; the rest of the ruleset is applied"
-        held=1
-      fi
       id=$(live_id "$repo" "$name")
+      if requires_riskelle <"$decl"; then
+        [ -n "$caller" ] || caller=$(riskelle_caller "$repo")
+        case $caller in
+          unread)
+            echo "$repo: $name: not applied: whether the repo's default branch has .github/workflows/risk.yml could not be read"
+            held=1
+            continue ;;
+          missing)
+            if [ -n "$id" ] && "$GH" api "repos/$ORG/$repo/rulesets/$id" </dev/null | requires_riskelle; then
+              echo "$repo: $name: riskelle kept: the live ruleset requires it, though the repo has no .github/workflows/risk.yml"
+            else
+              jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= map(select(.context != "riskelle"))' "$decl" >"$bare/$name.json"
+              decl="$bare/$name.json"
+              echo "$repo: $name: riskelle not required yet: the repo has no .github/workflows/risk.yml on its default branch to post it; the rest of the ruleset is applied"
+            fi
+            held=1 ;;
+        esac
+      fi
       if [ -z "$id" ]; then
         "$GH" api -X POST "repos/$ORG/$repo/rulesets" --input "$decl" >/dev/null
         echo "$repo: $name: created"
