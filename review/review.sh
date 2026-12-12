@@ -38,6 +38,32 @@ if [ "$(at_head APPROVED)" -gt 0 ]; then
   echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
 fi
 
+statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") ||
+  { echo "review: cannot read the statuses of $repo at ${head:0:12}" >&2; exit 1; }
+ours=$(jq -s 'add // [] | [.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")]' <<<"$statuses") ||
+  { echo "review: cannot read the riskelle status of $repo at ${head:0:12}" >&2; exit 1; }
+risk=$(jq -r '[.[] | select(.state == "success")] | first | .description // empty' <<<"$ours")
+scores=$(jq -r '[.[] | select(.state == "success") | .description] | unique | length' <<<"$ours")
+newest=$(jq -r 'first | .state // empty' <<<"$ours")
+if [ "$scores" -gt 1 ]; then
+  score="riskelle: not trusted (${head:0:12} carries $scores different successful riskelle statuses from github-actions[bot], so one was not posted by risk.yml)"
+elif [ -z "$risk" ]; then
+  score="riskelle: not scored (no riskelle status from github-actions[bot] on ${head:0:12})"
+elif [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]; then
+  score="riskelle: $risk"
+else
+  score="riskelle: not read (the riskelle status on ${head:0:12} does not read <Level> · <total> / 100)"
+fi
+if [ -n "$newest" ] && [ "$newest" != success ]; then
+  score="$score (the newest riskelle status on ${head:0:12} is $newest)"
+fi
+files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
+  { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
+if grep -q '^\.github/' <<<"$files"; then
+  score="$score (this PR changes .github/: risk.yml runs on pull_request_target from the base branch, so this PR cannot change what scores it, but read any workflow it adds or changes for a step that posts statuses)"
+fi
+printf '%s\n' "$score" >"$work/riskelle.txt"
+
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
   <<<"$pr_json" >"$work/pr.json"
 gh api -H "Accept: application/vnd.github.diff" "repos/$repo/pulls/$pr" >"$work/pr.diff"
@@ -74,7 +100,7 @@ esac
 now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
 [ "$now_head" = "$head" ] || { echo "review: head moved from ${head:0:12} to ${now_head:0:12} during the review; not posting" >&2; exit 1; }
 
-body=$(printf '%s\n\n%s\n' "${notes:-No notes.}" \
+body=$(printf '%s\n\n%s\n\n%s\n' "$score" "${notes:-No notes.}" \
   "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." )
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'

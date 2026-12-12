@@ -8,13 +8,25 @@ Your working directory holds:
 - `pr.diff`: the full diff of the PR.
 - `criteria.md`: the review rules every governed repository shares.
 - `REVIEW.md`: the target repository's own review rules, from its base branch.
+- `riskelle.txt`: riskelle's score of the head, from the `riskelle` status
+  that the repository's risk.yml posted (`riskelle: <Level> · <total> / 100`),
+  or why it is not: `not scored`, `not read` (a description not in that
+  shape), or `not trusted` (the head carries two different scores, so one was
+  forged: judge the diff without either). risk.yml runs on pull_request_target
+  from the base branch, so a PR cannot change what scores it. A score followed
+  by "this PR changes .github/" is still the base's score: read any workflow
+  the PR adds or changes for a step that posts statuses.
 
-Read all four. Then judge the diff against `criteria.md` and `REVIEW.md`.
+Read all five. Then judge the diff against `criteria.md` and `REVIEW.md`.
 
 - **Reject** only for a breach of those rules, or a defect that must not ship.
   Name the file and line.
 - **Otherwise accept.** List your notes, most serious first. Start a concern
   that can wait with `FOLLOW-UP:` and say what and where.
+
+Weigh riskelle's score: the higher it is, the closer you read the change's
+size, spread and untested files. The score alone is never a reason to reject.
+Your review is posted with the score's line at its top, so do not repeat it.
 
 Do not reject for style or for a FOLLOW-UP-sized concern. Do not invent
 requirements the rules and the PR's own stated intent do not contain.

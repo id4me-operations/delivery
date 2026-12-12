@@ -9,6 +9,10 @@ api="$FAKE/api/repos_id4me-operations_id4me-dashboard_rulesets"
 cp "$root/rulesets/main.json" "$FAKE/decl/main.json"
 echo '[{"name":"id4me-dashboard","archived":false},{"name":"old","archived":true}]' >"$FAKE/api/orgs_id4me-operations_repos.json"
 echo '[{"id":7,"name":"main","source_type":"Repository"},{"id":9,"name":"main","source_type":"Organization"}]' >"$api.json"
+caller="$FAKE/api/repos_id4me-operations_id4me-dashboard_contents_.github_workflows_risk.yml.json"
+model="$FAKE/api/repos_id4me-operations_id4me-delivery_contents_.github_workflows_risk.yml.json"
+cp "$root/.github/workflows/risk.yml" "$model"
+cp "$model" "$caller"
 jq '. + {id: 7, source_type: "Repository", source: "id4me-operations/id4me-dashboard", current_user_can_bypass: "never", rules: (.rules | reverse | map(if .type == "pull_request" then .parameters += {required_reviewers: []} else . end))}' \
   "$FAKE/decl/main.json" >"${api}_7.json"
 out=$("$root/scripts/rulesets.sh" check) || { echo "a matching ruleset is drift: $out"; exit 1; }
@@ -40,6 +44,34 @@ echo '[{"id":7,"name":"main","source_type":"Repository"}]' >"$api.json"
 env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard >/dev/null 2>&1 || true
 grep -qx 'PUT repos/id4me-operations/id4me-dashboard/rulesets/7' "$FAKE/writes" || { echo "apply did not update the drifted ruleset: $(cat "$FAKE/writes")"; exit 1; }
 
+rm "$caller"
+echo 'gh: Not Found (HTTP 404)' >"$caller.err"
+jq '.rules = [.rules[] | select(.type != "deletion") | if .type == "required_status_checks" then .parameters.required_status_checks |= map(select(.context != "riskelle")) else . end]' "$FAKE/decl/main.json" >"${api}_7.json"
+: >"$FAKE/writes"
+if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply to a repo with no riskelle caller succeeded: $out"; exit 1; fi
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset to a repo with no risk.yml: $(cat "$FAKE/writes")"; exit 1; }
+grep -q 'id4me-dashboard: main: not applied: the repo has no .github/workflows/risk.yml on its default branch to post riskelle; land its caller first' <<<"$out" || { echo "apply said: $out"; exit 1; }
+jq '. + {id: 7, source_type: "Repository"}' "$FAKE/decl/main.json" >"${api}_7.json"
+if out=$("$root/scripts/rulesets.sh" check id4me-dashboard); then echo "a repo requiring riskelle with no risk.yml went unreported: $out"; exit 1; fi
+grep -q 'id4me-dashboard: has no .github/workflows/risk.yml on its default branch to post riskelle, which the declaration requires' <<<"$out" || { echo "check said: $out"; exit 1; }
+[ "$(grep -c 'contents/.github/workflows/risk.yml' "$FAKE/calls")" -ge 1 ] || { echo "apply did not read the riskelle caller"; exit 1; }
+
+echo 'gh: Bad Gateway (HTTP 502)' >"$caller.err"
+: >"$FAKE/writes"
+: >"$FAKE/posted"
+if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply with an unreadable riskelle caller succeeded: $out"; exit 1; fi
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset while the riskelle caller could not be read: $(cat "$FAKE/writes")"; exit 1; }
+grep -q 'id4me-dashboard: main: not applied: whether the repo.s default branch has .github/workflows/risk.yml could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
+rm "$caller.err"
+cp "$model" "$caller"
+
+jq '. + {id: 7, source_type: "Repository"}' "$FAKE/decl/main.json" >"${api}_7.json"
+sed 's/cancel-in-progress: true/cancel-in-progress: false/' "$model" >"$caller"
+if out=$("$root/scripts/rulesets.sh" check id4me-dashboard); then echo "a risk.yml unlike the model went unreported: $out"; exit 1; fi
+grep -q "id4me-dashboard: .github/workflows/risk.yml differs from id4me-operations/id4me-delivery's on main" <<<"$out" || { echo "check said: $out"; exit 1; }
+grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
+cp "$model" "$caller"
+
 unset RULESETS_DIR
 mkdir -p "$FAKE/main"
 echo '[{"name":"main.json"},{"name":"README"}]' >"$FAKE/api/repos_id4me-operations_id4me-delivery_contents_rulesets.json"
@@ -47,3 +79,9 @@ cp "$root/rulesets/main.json" "$FAKE/api/repos_id4me-operations_id4me-delivery_c
 jq '. + {id: 7, source_type: "Repository"}' "$root/rulesets/main.json" >"${api}_7.json"
 out=$("$root/scripts/rulesets.sh" check id4me-dashboard) || { echo "the declarations on main were not read: $out"; exit 1; }
 grep -q 'repos/id4me-operations/id4me-delivery/contents/rulesets/main.json?ref=main' "$FAKE/calls" || { echo "check did not read id4me-delivery's main"; exit 1; }
+: >"$FAKE/writes"
+: >"$FAKE/calls"
+out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1) || { echo "apply from the declarations on main failed: $out"; exit 1; }
+grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "apply said: $out"; exit 1; }
+grep -q 'repos/id4me-operations/id4me-delivery/contents/rulesets/main.json?ref=main' "$FAKE/calls" || { echo "apply did not read id4me-delivery's main"; exit 1; }
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a matching ruleset: $(cat "$FAKE/writes")"; exit 1; }

@@ -20,7 +20,8 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/ci.yml      check: tests/run.sh on every pull request and push to main
 .github/workflows/lab-deploy.yml   reusable: a push to a repo's main builds, pushes and deploys its lab app
 .github/workflows/pr-review.yml    dispatched: the AI review of one pull request, posted as id4me-reviewer
-.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, for the id4me-services repos
+.github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, called by every repo here and the id4me-services repos
+.github/workflows/risk.yml         this repo's own call of riskelle.yml on every pull request
 review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
 agent/                        the id4me-agent tool: agent_app.py, flow_http.py and their tests
@@ -108,6 +109,9 @@ needs only repo admin, not admin:org. `main`:
 - required statuses, strict, each pinned to its app (`integration_id`), so no
   other source can satisfy it:
   - `check`, the repo's own CI (GitHub Actions, 15368);
+  - `riskelle`, riskelle's score of the head, posted by the repo's
+    `.github/workflows/risk.yml` through `riskelle.yml` (GitHub Actions,
+    15368), so no pull request merges unscored;
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
     (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
     approval required;
@@ -125,9 +129,16 @@ scripts/rulesets.sh apply [repo...]   # refused in a workflow; creates or update
 ```
 
 With no repo named, both cover every repo of the organisation that is not
-archived. A new repo gets its rulesets when it is created:
-`scripts/rulesets.sh apply <repo>`. `check` is the drift check; the
-factory's doctor runs the same comparison read-only.
+archived. While `main` requires `riskelle`, `apply` writes nothing to a repo
+whose default branch has no `.github/workflows/risk.yml` to post it, or where
+that file cannot be read: it says so and exits non-zero, so no repo is held by
+a status it cannot post and what is applied is always the declaration. A repo's
+caller lands first, then `apply <repo>`. `check` also reports a repo whose
+`risk.yml` differs from this repo's on main, the model every caller copies,
+since a changed caller can post a `riskelle` status the model would not. A new
+repo gets its rulesets once its caller is on main:
+`scripts/rulesets.sh apply <repo>`. `check` is the drift check; the factory's
+doctor runs the same comparison read-only.
 
 ## Lab deploys
 
@@ -198,6 +209,14 @@ inside that job, so no developer, session or machine can mint one.
 - **Asking for a review.** Anyone with write here may dispatch it; only the
   job can post:
   `gh workflow run pr-review.yml -R id4me-operations/id4me-delivery -f repo=<owner/repo> -f pr=<n>`.
+- **riskelle's score.** review.sh reads the head's `riskelle` status, posted
+  by github-actions[bot], hands it to the reviewer as `riskelle.txt` and
+  starts the review with it (`riskelle: <Level> · <total> / 100`, `not
+  scored` or `not read`). Two different successful scores on the head read
+  `not trusted`. A PR that changes `.github/` keeps its score, which main's
+  risk.yml posted on `pull_request_target`, with a note to read any workflow
+  it adds for a step that posts statuses. Owner, 2026-12-12: "riskelle needs to
+  be part of the review, if a pr is raised, riskelle is executed on the change."
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
@@ -220,22 +239,48 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
   reads. The job runs on `ubuntu-latest`, so the key exists only in a
   throwaway VM.
 
-## For the id4me-services repos
+## riskelle, and the id4me-services repos
 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
-status, always `success`. `actions/rerun-lost` re-runs, once, a failed PR
-check job whose self-hosted runner GitHub lost, when the job is on the
-caller's allow-list. A repo calls them at `main`:
+status, always `success`. Every id4me-operations repo calls it from
+`.github/workflows/risk.yml` on a pull request's open, push and reopen (this
+repo's own is the model, and `scripts/rulesets.sh check` flags a repo whose
+copy differs), and `main` requires its status. The status is always `success`,
+so requiring it proves that the head was scored, not that the score is low;
+id4me-reviewer weighs the score itself.
 
-```yaml
-    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main
-```
+risk.yml runs on `pull_request_target`, so GitHub takes it from the base
+branch, not from the pull request: a PR cannot change what scores it, even one
+that changes `.github/`. It calls `riskelle.yml` at a pinned commit of this
+repo's main, so a later change here reaches a repo only through a reviewed
+change of its pin. riskelle.yml checks out the base branch with full history
+and reads the PR's head only as commits to score, never running anything from
+it. It is given no secret, only its token's `contents: read`, `statuses: write`
+and `pull-requests: write`. Audited 2026-12-12 (sto_828c313e), as pinned:
+riskelle.yml at the pin is this tree's (no diff). It runs actions/checkout at
+08c6903 with no `ref`, which on `pull_request_target` checks out the base
+branch. bobmcallan/riskelle at 86c2ade (v0.21.0) installs the v0.21.0 release
+binary with that release's install.sh, and its scripts/github-pr.sh runs only
+`riskelle score --base origin/<base> --head <head sha>`, gh and jq. It posts
+the status to the head sha from the event as `<Level> · <total> / 100`, and
+nothing from the head's tree is run. tests/run.sh pins both commits, so a
+change to either is a reviewed change here, and it needs the audit again. tests/run.sh holds risk.yml as the only workflow
+here on `pull_request_target`. Because GitHub runs a `pull_request_target`
+workflow only from the base branch, the PR that adds a repo's risk.yml is not
+scored by it: each caller lands before main requires `riskelle` there.
+
+`actions/rerun-lost` re-runs, once, a failed PR check job whose self-hosted
+runner GitHub lost, when the job is on the caller's allow-list. A repo calls it
+at `main`:
 
 ```yaml
       - uses: id4me-operations/id4me-delivery/actions/rerun-lost@main
         with:
           jobs: check
 ```
+
+The id4me-services repos call `riskelle.yml@main` on `pull_request`, and
+nothing there requires or reads the status.
 
 ## Tests
 
