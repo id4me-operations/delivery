@@ -323,4 +323,17 @@ grep -q "^Changes requested: 1 FOLLOW-UP(s) are open: complete them in this pull
 grep -qx "FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && pass "the reviewer is given the earlier follow-ups" || bad "earlier: $(cat "$T/earlier.seen" 2>/dev/null)"
 teardown
 
+setup '{"decision": "accept", "notes": "1. FOLLOW-UP: a.sh:3: quote the path\n- RESOLVED: FOLLOW-UP: b.sh:1: name the file\nnot a breach. FOLLOW-UP: c.sh:2: test it"}'
+printf '%s\n' "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"0000000000000000000000000000000000000000\",\"body\":\"2. FOLLOW-UP: b.sh:1: name the file\\nok\"}]" >"$T/reviews.json"
+st=$(run)
+[ "$st" -eq 3 ] && grep -q "^Changes requested: 2 FOLLOW-UP(s) are open" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a FOLLOW-UP after a list marker or mid-line is open, a RESOLVED one is not" || bad "follow-up forms: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+grep -qx "2. FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && pass "an earlier list-marked follow-up reaches the reviewer" || bad "earlier marked: $(cat "$T/earlier.seen" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": "RESOLVED: FOLLOW-UP: b.sh:1: name the file"}'
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "every follow-up resolved: APPROVE" || bad "resolved: exit $st: $(cat "$T/out")"
+teardown
+
 exit $fail

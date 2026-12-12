@@ -79,7 +79,7 @@ if [ -n "$ledger" ]; then
     facts_ok=no
   fi
 fi
-jq -r --arg b "$bot" '[.[] | select(.user.login == $b) | (.body // "") | split("\n")[] | select(test("^\\s*FOLLOW-UP:"))] | unique | if length == 0 then "(none)" else .[] end' \
+jq -r --arg b "$bot" '[.[] | select(.user.login == $b) | (.body // "") | split("\n")[] | select(test("(?<!RESOLVED: )FOLLOW-UP:"))] | unique | if length == 0 then "(none)" else .[] end' \
   <<<"$reviews" >"$work/earlier.md"
 
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
@@ -114,7 +114,7 @@ case "$decision" in
   reject) event=REQUEST_CHANGES ;;
   *) why "no readable verdict from the reviewer" 0; exit 1 ;;
 esac
-open=$(grep -cE '^[[:space:]]*FOLLOW-UP:' <<<"$notes" || true)
+open=$({ grep -o 'FOLLOW-UP:' <<<"${notes//RESOLVED: FOLLOW-UP:/RESOLVED:}" || true; } | wc -l)
 held=""
 if [ "$facts_ok" != yes ]; then
   held="the process facts do not all hold"
