@@ -107,6 +107,13 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 10 / 100","target_url":"https://github.com/id4me-operations/id4me-planning/pull/2#issuecomment-7640011200","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 10 / 100" ] &&
+  pass "the riskelle action's real status (id4me-planning PR 2, v0.21.0) is read as a score" || bad "real status: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 1 / 100","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"High · 70 / 100","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"High · 70 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (${HEAD1:0:12} carries 2 different successful riskelle statuses from github-actions[bot], so one was not posted by risk.yml)" ] &&

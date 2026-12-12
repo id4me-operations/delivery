@@ -51,6 +51,9 @@ jq '.rules = [.rules[] | select(.type != "deletion") | if .type == "required_sta
 if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply to a repo with no riskelle caller succeeded: $out"; exit 1; fi
 [ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset to a repo with no risk.yml: $(cat "$FAKE/writes")"; exit 1; }
 grep -q 'id4me-dashboard: main: not applied: the repo has no .github/workflows/risk.yml on its default branch to post riskelle; land its caller first' <<<"$out" || { echo "apply said: $out"; exit 1; }
+jq '. + {id: 7, source_type: "Repository"}' "$FAKE/decl/main.json" >"${api}_7.json"
+if out=$("$root/scripts/rulesets.sh" check id4me-dashboard); then echo "a repo requiring riskelle with no risk.yml went unreported: $out"; exit 1; fi
+grep -q 'id4me-dashboard: has no .github/workflows/risk.yml on its default branch to post riskelle, which the declaration requires' <<<"$out" || { echo "check said: $out"; exit 1; }
 [ "$(grep -c 'contents/.github/workflows/risk.yml' "$FAKE/calls")" -ge 1 ] || { echo "apply did not read the riskelle caller"; exit 1; }
 
 echo 'gh: Bad Gateway (HTTP 502)' >"$caller.err"
