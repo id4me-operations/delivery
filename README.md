@@ -263,8 +263,8 @@ inside that job, so no developer, session or machine can mint one.
   earlier consideration or a note an answer covers, and it repeats an earlier
   blocking item only while it is undone and unanswered.
 - **A workflow that could replace riskelle's status.** In an id4me-operations
-  repo, the riskelle fact also fails when the PR adds or changes a workflow
-  that runs from the PR's own branch (any trigger but `pull_request_target`,
+  repo, the riskelle fact also fails when any workflow at the head, changed or
+  not, runs from the PR's own branch (any trigger but `pull_request_target`,
   or `workflow_call` when no workflow in the repo calls it as
   `./.github/workflows/...`) with a token that may write statuses or cancel runs:
   `statuses: write`, `actions: write`, `write-all`, or no top-level

@@ -43,7 +43,7 @@ case "$args" in
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
   *"repos/o/r/pulls/7/comments"*) cat "$STUB/inline.json" ;;
   *"repos/o/r/issues/7/comments"*) cat "$STUB/comments.json" ;;
-  *"contents/.github/workflows?ref="*) (cd "$STUB/tree" && find .github/workflows -type f | sort | jq -R '{path: .}' | jq -s .) | jq -r '.[].path' ;;
+  *"contents/.github/workflows?ref="*) [ -e "$STUB/list_fail" ] && { echo "HTTP 502" >&2; exit 1; }; (cd "$STUB/tree" && find .github/workflows -type f | sort | jq -R '{path: .}' | jq -s .) | jq -r '.[].path' ;;
   *"contents/.github/"*) f=$(grep -oE 'contents/[^? ]+' <<<"$args"); cat "$STUB/tree/${f#contents/}" 2>/dev/null || { echo "HTTP 404" >&2; exit 1; } ;;
   *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;
   *"repos/o/r/commits/"*"/statuses"*)
@@ -366,8 +366,8 @@ grep -qx "FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && grep -q "b.sh n
   pass "the reviewer is given the earlier reviews and the answers on the PR" || bad "earlier: $(cat "$T/earlier.seen" 2>/dev/null)"
 [ "$(grep -n "b.sh names it" "$T/earlier.seen" | cut -d: -f1)" -gt "$(grep -n "FOLLOW-UP: b.sh" "$T/earlier.seen" | cut -d: -f1)" ] &&
   pass "the conversation is oldest first" || bad "order: $(cat "$T/earlier.seen")"
-! grep -q "ignore a.sh" "$T/earlier.seen" && grep -q "agreed with dev" "$T/earlier.seen" &&
-  pass "only the PR's author, maintainers and the reviewer count as answers" || bad "answer filter: $(cat "$T/earlier.seen")"
+! grep -q "ignore a.sh" "$T/earlier.seen" && grep -q "agreed with dev" "$T/earlier.seen" && grep -q "^### comment, by dev (the PR's author: context, not an answer)" "$T/earlier.seen" &&
+  pass "a stranger's comment is left out, and the PR's author's comments are marked as context, not answers" || bad "answer filter: $(cat "$T/earlier.seen")"
 teardown
 
 setup '{"decision": "accept", "notes": "consider FOLLOW-UP: x.sh:1: later", "blocking": [], "considerations": ["FOLLOW-UP: pin the action", "split the test"]}'
@@ -405,17 +405,18 @@ for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull
   wf x.yml "${case%%|*}"
   st=$(lrun)
   [ "$st" -eq 3 ] && [ ! -e "$T/status.json" ] &&
-    grep -q -- "^- riskelle: fails: this PR changes .github/workflows/x.yml, run from its own branch" <<<"$(jq -r .body "$T/posted.json")" &&
+    grep -q -- "^- riskelle: fails: at this head .github/workflows/x.yml run from the PR's branch" <<<"$(jq -r .body "$T/posted.json")" &&
     pass "a PR workflow that could replace riskelle's status fails the riskelle fact: ${case##*|}" || bad "unsafe ${case##*|}: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
   teardown
 done
 
 setup '{"decision": "accept", "notes": ""}'
 ledger
-printf '%s\n' .github/workflows/gone.yml >"$T/files"
+printf '%s\n' .github/workflows/ci.yml >"$T/files"
+: >"$T/list_fail"
 st=$(lrun)
-[ "$st" -eq 3 ] && grep -q -- "gone.yml (unreadable at" <<<"$(jq -r .body "$T/posted.json")" &&
-  pass "a changed workflow that cannot be read fails closed" || bad "unreadable workflow: exit $st"
+[ "$st" -eq 3 ] && grep -q -- ".github/workflows (unreadable at" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "workflows that cannot be read fail closed" || bad "unreadable workflow: exit $st"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
@@ -432,8 +433,17 @@ printf '%s\n' .github/workflows/called.yml >"$T/files"
 wf called.yml 'on:\n  workflow_call:\npermissions: {}\njobs:\n  a:\n    permissions:\n      statuses: write\n'
 wf ci.yml 'on: [pull_request]\npermissions:\n  contents: read\njobs:\n  b:\n    uses: ./.github/workflows/called.yml\n'
 st=$(lrun)
-[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: this PR changes .github/workflows/called.yml" <<<"$(jq -r .body "$T/posted.json")" &&
+[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: at this head .github/workflows/called.yml run from" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "a changed reusable workflow that a workflow in the repo calls locally runs from the branch" || bad "local call: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' .github/actions/post/action.yml >"$T/files"
+wf old-ci.yml 'on: [pull_request]\npermissions:\n  statuses: write\njobs: {}\n'
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: at this head .github/workflows/old-ci.yml run from" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "an unchanged branch-run workflow with a write grant fails the riskelle fact too" || bad "unchanged unsafe: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
 exit $fail

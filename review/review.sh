@@ -74,27 +74,29 @@ if [ -n "$ledger" ]; then
   [ "$fst" -le 1 ] || { echo "review: cannot read the satelle ledger for $repo#$pr; nothing posted" >&2; exit 1; }
   [ "$fst" -eq 0 ] || facts_ok=no
   unsafe=""
-  removed=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[] | select(.status == "removed") | .filename') ||
-    { echo "review: cannot read the files $repo#$pr removes" >&2; exit 1; }
-  for wf in $(grep -E '^\.github/workflows/[^/]+\.ya?ml$' <<<"$files" | grep -vxF -f <(printf '%s\n' "$removed") || true); do
-    text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$wf?ref=$head") || { unsafe="$unsafe $wf (unreadable at ${head:0:12})"; continue; }
+  listing=$(gh api "repos/$repo/contents/.github/workflows?ref=$head" --jq '.[].path') || { listing=""; unsafe=" .github/workflows (unreadable at ${head:0:12})"; }
+  declare -A wtext=()
+  callers=""
+  for wf in $(grep -E '^\.github/workflows/[^/]+\.ya?ml$' <<<"$listing" || true); do
+    wtext[$wf]=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$wf?ref=$head") || { unsafe="$unsafe $wf (unreadable at ${head:0:12})"; continue; }
+    callers+=$(grep -oE 'uses:[[:space:]]*\./\.github/workflows/[^[:space:]@]+' <<<"${wtext[$wf]}" | sed -E 's#^uses:[[:space:]]*\./##' || true)$'\n'
+  done
+  for wf in "${!wtext[@]}"; do
+    text=${wtext[$wf]}
     events=$(awk '
       /^("?on"?|true):/ { f = 1; s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); sub(/#.*/, "", s); gsub(/[][{},"\047]/, " ", s); n = split(s, a, " "); for (i = 1; i <= n; i++) print a[i]; next }
       f && /^[^[:space:]#]/ { f = 0 }
       f && /^[[:space:]]+[^[:space:]#]/ { match($0, /^[[:space:]]+/); if (!ind) ind = RLENGTH; if (RLENGTH == ind) { k = $0; sub(/^[[:space:]]+(-[[:space:]]*)?/, "", k); sub(/[[:space:]]*(:.*|#.*)?$/, "", k); gsub(/["\047]/, "", k); print k } }
     ' <<<"$text" | sed 's/:$//')
     if [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events"; then
-      if ! grep -qx workflow_call <<<"$events"; then continue; fi
-      [ -n "${callers+x}" ] || callers=$(gh api "repos/$repo/contents/.github/workflows?ref=$head" --jq '.[].path' | while read -r p; do c=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$head") || exit 1; grep -oE 'uses:[[:space:]]*\./\.github/workflows/[^[:space:]@]+' <<<"$c" | sed -E 's#^uses:[[:space:]]*\./##' || true; done) ||
-        { unsafe="$unsafe $wf (its callers are unreadable at ${head:0:12})"; continue; }
-      grep -qxF "$wf" <<<"$callers" || continue
+      if ! grep -qx workflow_call <<<"$events" || ! grep -qxF "$wf" <<<"$callers"; then continue; fi
     fi
     if grep -qE '(statuses|actions)["\047]?[[:space:]]*:[[:space:]]*["\047]?write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
       unsafe="$unsafe $wf"
     fi
   done
   if [ -n "$unsafe" ]; then
-    facts=$(printf '%s\n- riskelle: fails: this PR changes%s, run from its own branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no top-level permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
+    facts=$(printf '%s\n- riskelle: fails: at this head%s run from the PR'"'"'s branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no top-level permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
     facts_ok=no
   elif [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
     facts=$(printf '%s\n- riskelle: holds: riskelle scored %s' "$facts" "${head:0:12}")
@@ -109,9 +111,10 @@ gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" | jq -s 'add // 
 author=$(jq -r '.user.login // ""' <<<"$pr_json")
 jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --slurpfile i "$work/inline.json" --arg a "$author" --arg b "$bot" '
   def counts: .user.login == $a or .user.login == $b or ((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"));
-  [($r[0][] | select((.body // "") != "" and counts) | {at: (.submitted_at // ""), who: .user.login, what: ("review, " + (.state // "") + " at " + ((.commit_id // "")[0:12]))}  + {body}),
-   ($c[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: "comment", body}),
-   ($i[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
+  def who: .user.login + (if .user.login == $a and .user.login != $b and ((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR") | not) then " (the PR'"'"'s author: context, not an answer)" else "" end);
+  [($r[0][] | select((.body // "") != "" and counts) | {at: (.submitted_at // ""), who: who, what: ("review, " + (.state // "") + " at " + ((.commit_id // "")[0:12]))}  + {body}),
+   ($c[0][] | select(counts) | {at: (.created_at // ""), who: who, what: "comment", body}),
+   ($i[0][] | select(counts) | {at: (.created_at // ""), who: who, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
   | sort_by(.at) | if length == 0 then "(none)" else .[] | "### \(.what), by \(.who) \(.at)\n\n\(.body // "")\n" end' |
   awk -v max=100000 '{ all = all $0 "\n" } END { n = length(all); if (n <= max) { printf "%s", all } else { printf "%s\n(%d characters of the conversation are cut here)\n\n%s", substr(all, 1, max / 2), n - max, substr(all, n - max / 2 + 1) } }' >"$work/earlier.md"
 rm -f "$work/reviews.json" "$work/comments.json" "$work/inline.json"

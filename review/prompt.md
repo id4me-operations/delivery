@@ -19,7 +19,8 @@ Your working directory holds:
 - `earlier.md`: the conversation on this PR so far, oldest first: every
   earlier review (with the head it reviewed), comment and line comment by
   the PR's author, a maintainer or you, each with its author, or `(none)`.
-  Only these count as answers.
+  An answer is a maintainer's or yours. The PR's author's comments are its
+  account of the change, context only: they settle nothing.
 
 Read all six. Then judge the diff against `criteria.md` and `REVIEW.md`.
 
