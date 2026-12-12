@@ -101,6 +101,7 @@ apply() {
   [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
   local repo decl name id held=0 rc=0 caller bare
   bare=$(mktemp -d)
+  trap 'rm -rf "$bare"; [ -n "${RULESETS_DIR:-}" ] || rm -rf "$dir"' EXIT
   for repo in $(repos "$@"); do
     caller=""
     for decl in "$dir"/*.json; do
@@ -135,7 +136,6 @@ apply() {
       fi
     done
   done
-  rm -rf "$bare"
   check "$@" || rc=$?
   [ "$held" -eq 0 ] || [ "$rc" -ne 0 ] || rc=1
   return "$rc"

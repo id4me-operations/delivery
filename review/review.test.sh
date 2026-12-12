@@ -19,6 +19,7 @@ setup() {
   echo '[]' >"$T/reviews.json"
   echo '[]' >"$T/statuses.json"
   echo src/x.go >"$T/files"
+  echo id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main >"$T/runs"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -37,6 +38,7 @@ case "$args" in
     echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
   *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
+  *"repos/o/r/actions/runs?head_sha=$(cat "$STUB/head")"*) cat "$STUB/runs" ;;
   *"repos/o/r/commits/"*"/statuses"*)
     [ -e "$STUB/statuses_fail" ] && { echo "HTTP 502" >&2; exit 1; }
     echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
@@ -110,6 +112,21 @@ st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not read (the riskelle status on ${HEAD1:0:12} does not read <Level> · <total> / 100)" ] &&
   ! grep -q "Approve this PR" "$T/posted.json" && ! grep -q "Approve this PR" "$T/calls" &&
   pass "a riskelle description not in its shape is not copied" || bad "shape: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 3 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+echo some/other/.github/workflows/riskelle.yml@main >"$T/runs"
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not verified (no successful risk.yml run on ${HEAD1:0:12} calls id4me-operations/id4me-delivery's riskelle.yml@main)" ] &&
+  pass "a score no risk.yml run of delivery's riskelle.yml posted is not verified" || bad "unverified: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"pending","description":"scoring","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"Medium · 30 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+st=$(run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Medium · 30 / 100" ] &&
+  pass "a pending re-run does not hide the head's score" || bad "pending: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

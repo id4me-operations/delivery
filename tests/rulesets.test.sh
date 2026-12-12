@@ -42,8 +42,6 @@ echo '[{"id":7,"name":"main","source_type":"Repository"}]' >"$api.json"
 env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard >/dev/null 2>&1 || true
 grep -qx 'PUT repos/id4me-operations/id4me-dashboard/rulesets/7' "$FAKE/writes" || { echo "apply did not update the drifted ruleset: $(cat "$FAKE/writes")"; exit 1; }
 
-jq '.rules = [.rules[] | select(.type != "deletion")]' "$FAKE/decl/main.json" >"${api}_7.json"
-: >"$FAKE/writes"
 rm "$caller"
 echo 'gh: Not Found (HTTP 404)' >"$caller.err"
 jq '.rules = [.rules[] | select(.type != "deletion") | if .type == "required_status_checks" then .parameters.required_status_checks |= map(select(.context != "riskelle")) else . end]' "$FAKE/decl/main.json" >"${api}_7.json"
