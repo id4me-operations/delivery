@@ -285,7 +285,12 @@ at 86c2ade (v0.21.0) installs the v0.21.0 release binary with that release's
 install.sh. Its scripts/github-pr.sh runs only `riskelle score --base
 origin/<base> --head <head sha>`, gh and jq, posts the status to the head sha
 from the event as `<Level> · <total> / 100`, and runs nothing from the head's
-tree. tests/run.sh pins both commits, so a change to either is a reviewed
+tree. riskelle reads no configuration from the working tree either: its only
+repo setting, `.risk/rules.json`, is read from the base commit's objects. Its
+report names the commit it was read at, the base's, so the merge tree that
+`pull_request` checks out here cannot change how a PR is scored (riskelle's
+README, Rules; seen in a local v0.21.0 run against id4me-labs, whose report read
+"rules `.risk/rules.json` at" the base commit). tests/run.sh pins both commits, so a change to either is a reviewed
 change here, and it needs the audit again.
 
 `actions/rerun-lost` re-runs, once, a failed PR check job whose self-hosted
