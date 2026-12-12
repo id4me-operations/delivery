@@ -42,7 +42,7 @@ jobs:
       - name: review and post the verdict
         env:
           REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}
-          REVIEWER_PROJECT_ID: 4182a0e8-b7c3-4150-b0f9-8814dfdbd0e3
+          REVIEWER_PROJECT_ID: ${{ vars.REVIEWER_PROJECT_ID }}
           REPO: ${{ inputs.repo }}
           PR: ${{ inputs.pr }}
         run: review/run.sh "$REPO" "$PR"

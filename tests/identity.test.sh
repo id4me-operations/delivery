@@ -66,6 +66,7 @@ grep -q '"name":"id4me-operations-pr-reviewer"' "$T/bodies" || fail "the identit
 grep -q '"boundAudiences":"id4me-operations-pr-reviewer"' "$T/bodies" || fail "the audience is not the one review/run.sh asks for"
 grep -q '"role":"viewer"' "$T/bodies" || fail "the identity is not a viewer"
 grep -qx 'variable set REVIEWER_IDENTITY_ID --repo id4me-operations/id4me-delivery --body id-new' "$T/gh" || fail "apply did not set REVIEWER_IDENTITY_ID: $(cat "$T/gh")"
+grep -qx 'variable set REVIEWER_PROJECT_ID --repo id4me-operations/id4me-delivery --body proj-r' "$T/gh" || fail "apply did not set REVIEWER_PROJECT_ID: $(cat "$T/gh")"
 grep -q 'id4me-operations-pr-reviewer' "$root/review/run.sh" || fail "review/run.sh asks for another audience"
 
 reset

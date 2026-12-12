@@ -1,12 +1,10 @@
 # id4me-delivery
 
-The id4me-operations GitHub organisation's protection: the rules every repo
-here runs under, declared as code and changed only by a pull request to this
-repo. It also runs id4me's AI reviewer, the id4me-reviewer App, for every repo
-in id4me-operations and id4me-services, and holds the shared workflows the
-id4me-services repos use. Those moved here from
-id4me-services/id4me-delivery at 9f4d406, which is archived. The factory that drives these repos (id4me.operations.factory) explains
-the organisation in `docs/id4me-operations-org.md`.
+Shared GitHub tooling for the id4me organisations: the rules every
+id4me-operations repo runs under, declared as code; the AI reviewer that
+approves pull requests; the lab deploy workflow; and the workflows and actions
+other repos call. It is public so that other organisations can call them. It
+holds no secret, and it changes only by pull request.
 
 ## What is here
 
@@ -41,8 +39,8 @@ Adding an organisation:
 1. Install the three Apps on it, for all repositories, from their public pages
    (https://github.com/apps/id4me-reviewer, https://github.com/apps/id4me-agent,
    https://github.com/apps/satelle) or the dashboard's Apps page.
-2. Add the organisation to the Terraform in id4me-platform/github
-   (sto_5a0be8c6) and apply it.
+2. Give its repos their own rules. The rulesets here are id4me-operations'
+   own (`rulesets/`, applied with `scripts/rulesets.sh`, below).
 
 Nothing else is per organisation: the reviewer reviews any repo its App is
 installed on, dispatched from this repo's pr-review.yml.
@@ -50,7 +48,8 @@ installed on, dispatched from this repo's pr-review.yml.
 Done once, not per organisation:
 
 - the reviewer's Infisical identity, `scripts/identity.sh apply reviewer`,
-  which also sets the repository variable `REVIEWER_IDENTITY_ID`;
+  which also sets the repository variables `REVIEWER_IDENTITY_ID` and
+  `REVIEWER_PROJECT_ID`;
 - the lab deploy's Infisical identity, `scripts/identity.sh apply lab-deploy`;
 - this repo public, with every outside contributor's fork pull request
   needing approval before its workflows run;
@@ -109,12 +108,12 @@ needs only repo admin, not admin:org. `main`:
 - merge or squash only, through a pull request;
 - required statuses, strict, each pinned to its app (`integration_id`), so no
   other source can satisfy it:
-  - `check`, the repo's own CI (GitHub Actions, 15368);
+  - `check`, the repo's own CI (GitHub Actions);
   - `riskelle`, riskelle's score of the head, posted by the repo's
-    `.github/workflows/risk.yml` through `riskelle.yml` (GitHub Actions,
-    15368), so no pull request merges unscored;
+    `.github/workflows/risk.yml` through `riskelle.yml` (GitHub Actions),
+    so no pull request merges unscored;
   - `id4me-reviewer/approved`, the AI reviewer's approval of the head
-    (id4me-reviewer, 5485746). Every repo here is internal, so it is the only
+    (id4me-reviewer). Every repo here is internal, so it is the only
     approval required;
 - no bypass actors, so an admin is held to it too.
 
@@ -163,8 +162,8 @@ jobs:
 It refuses any run that is not a push to main, builds the image before it
 holds any token, reads the app's lab deploy token from Infisical project
 lab-deploy-tokens, Production, `/<repo>` (the calling repository's name),
-pushes the image to the lab registry tagged with the commit and runs
-`lab deploy`. Tags do not deploy: an agent can create a tag, so a tag
+pushes the image, tagged with the commit, to the registry `lab auth docker`
+names, and runs `lab deploy`. Tags do not deploy: an agent can create a tag, so a tag
 deploy could ship a commit nobody approved, while a commit reaches main only
 through the ruleset.
 
@@ -202,7 +201,7 @@ lab trusts GitHub's OIDC token directly, the stored token goes away.
 
 ## The AI reviewer (`pr-review.yml`, `review/`)
 
-The id4me-reviewer App (id 5485746) is the only
+The id4me-reviewer App is the only
 approver of an id4me-operations repo and the approver id4me-services pins.
 Its approval is posted by one job, after an independent review that runs
 inside that job, so no developer, session or machine can mint one.
@@ -216,12 +215,10 @@ inside that job, so no developer, session or machine can mint one.
   scored` or `not read`). Two different successful scores on the head read
   `not trusted`. A PR that changes `.github/` keeps its score, with a note
   saying whether the base's risk.yml posted it on `pull_request_target` (the
-  private repos) or the PR's own on `pull_request` (this public repo). Owner,
-  2026-12-12: "riskelle needs to be part of the review, if a pr is raised,
-  riskelle is executed on the change."
-- **The PR-approve gate (id4me-operations).** Owner, 2026-12-12: "I do NOT
-  care who raises or approves, I care was the process followed. I trust the
-  workflow to enfoce that validation." So for a repo of id4me-operations
+  private repos) or the PR's own on `pull_request` (this public repo).
+- **The PR-approve gate (id4me-operations).** Who raises or approves a pull
+  request does not matter; whether the process was followed does. So for a
+  repo of id4me-operations
   (`review/ledger-project.sh` names its satelle.dev project) the review checks
   facts as well as code. `review/facts.sh` reads the story the PR's title names
   (`ID-<n>: <what> (<story id>)`) from the factory's satelle ledger, with
@@ -296,12 +293,13 @@ inside that job, so no developer, session or machine can mint one.
   (`scripts/identity.sh apply reviewer`) is a viewer of it and accepts only a
   GitHub OIDC token of a dispatch of this repo's pr-review.yml on main
   (`repository_id`, `repository_owner_id`, `event_name`, `ref` and
-`job_workflow_ref` claims). The repository and the organisation are bound by
-id; GitHub's token carries no id for the workflow file's repository, so
-`job_workflow_ref` names this repo, and a rename of this repo or the
-organisation needs `scripts/identity.sh apply reviewer` before the next review. The
-  apply also sets the repository variable `REVIEWER_IDENTITY_ID` the workflow
-  reads. The job runs on `ubuntu-latest`, so the key exists only in a
+  `job_workflow_ref` claims). The repository and the organisation are bound
+  by id; GitHub's token carries no id for the workflow file's repository, so
+  `job_workflow_ref` names this repo, and a rename of this repo or the
+  organisation needs `scripts/identity.sh apply reviewer` before the next
+  review. The apply also sets the repository variables the workflow reads:
+  `REVIEWER_IDENTITY_ID`, the identity, and `REVIEWER_PROJECT_ID`, the
+  project. The job runs on `ubuntu-latest`, so the key exists only in a
   throwaway VM.
 
 ## riskelle, and the id4me-services repos
@@ -322,8 +320,8 @@ base branch, the PR that adds a repo's caller is not scored by it: each caller
 lands before main requires `riskelle` there.
 
 This repo is public, and GitHub restricts `pull_request_target` on public
-repositories by default (an Actions policy would have to allow it; the owner
-keeps the default, 2026-12-12). So this repo's own `.github/workflows/risk.yml`
+repositories by default (an Actions policy would have to allow it, and
+it keeps the default). So this repo's own `.github/workflows/risk.yml`
 runs on `pull_request`, and tests/run.sh holds it to `callers/risk.yml` but
 for that trigger line, and holds every workflow here off `pull_request_target`
 and `workflow_run`. A PR here runs its own copy, so its score is only as
@@ -332,7 +330,7 @@ read-only token, so it cannot post a status: its own run cannot post one
 either, so a fork PR here is never scored, review.sh says `not scored`, and
 once `main` requires `riskelle` it cannot merge until someone with write access
 re-opens its change from a branch in this repo. And the fact gate's riskelle rule
-(sto_088b727c) fails a PR that adds or changes a workflow running from its own
+fails a PR that adds or changes a workflow running from its own
 branch with a write grant. review.sh says which case a `.github/` PR is in.
 
 Both files call `riskelle.yml` at a pinned commit of this repo's main, so a
@@ -343,7 +341,7 @@ secret, only its token's `contents: read`, `statuses: write` and
 `pull-requests: write`, granted on its one job. risk.yml, callers/risk.yml and
 riskelle.yml declare a top-level `permissions: {}`.
 
-Audited 2026-12-12 (sto_828c313e), as pinned. riskelle.yml at the pin is this
+Audited as pinned. riskelle.yml at the pin is this
 tree's but for its top-level `permissions: {}`, which runs nothing. It runs
 actions/checkout at 08c6903 with no `ref`, which checks out the base branch on
 `pull_request_target` and the merge ref on `pull_request`. bobmcallan/riskelle
@@ -386,4 +384,7 @@ a ruleset or holds an App key; the workflows run on GitHub-hosted runners; the
 lab deploy runs only on a push to main; pr-review.yml runs only by dispatch
 from main; `rulesets.sh` runs against a fake `gh`; `identity.sh` runs against
 a fake Infisical and `gh`; `lab-token.sh` runs against a fake `lab` and
-`infisical` and keeps the token out of every file, command line and output; and the review and rerun-lost tests pass.
+`infisical` and keeps the token out of every file, command line and output;
+no file carries what a public repo must not (an email address, a satelle or
+Jira id, an internal host, a machine name, a date, or an id a repository
+variable can carry); and the review and rerun-lost tests pass.

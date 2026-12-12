@@ -63,7 +63,7 @@ existing=$(api GET "/v2/organizations/$INFISICAL_ORG_ID/identity-memberships" |
 echo "identity $name: ${existing:-to create}"
 echo "  oidc: $oidc"
 echo "  project $project: viewer"
-[ "$which" = reviewer ] && echo "  repository variable REVIEWER_IDENTITY_ID of $ORG/$DELIVERY_REPO: the identity's id"
+[ "$which" = reviewer ] && echo "  repository variables of $ORG/$DELIVERY_REPO: REVIEWER_IDENTITY_ID, the identity's id, and REVIEWER_PROJECT_ID, $project"
 [ "$mode" = plan ] && exit 0
 
 if [ -z "$existing" ]; then
@@ -77,5 +77,6 @@ if ! api GET "/v2/workspace/$project/identity-memberships/$existing" >/dev/null 
 fi
 if [ "$which" = reviewer ]; then
   "$GH" variable set REVIEWER_IDENTITY_ID --repo "$ORG/$DELIVERY_REPO" --body "$existing"
+  "$GH" variable set REVIEWER_PROJECT_ID --repo "$ORG/$DELIVERY_REPO" --body "$project"
 fi
 echo "identity $name: $existing, OIDC bound to $claims, viewer of project $project"
