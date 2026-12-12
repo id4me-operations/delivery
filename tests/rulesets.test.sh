@@ -10,7 +10,9 @@ cp "$root/rulesets/main.json" "$FAKE/decl/main.json"
 echo '[{"name":"id4me-dashboard","archived":false},{"name":"old","archived":true}]' >"$FAKE/api/orgs_id4me-operations_repos.json"
 echo '[{"id":7,"name":"main","source_type":"Repository"},{"id":9,"name":"main","source_type":"Organization"}]' >"$api.json"
 caller="$FAKE/api/repos_id4me-operations_id4me-dashboard_contents_.github_workflows_risk.yml.json"
-echo '{"path":".github/workflows/risk.yml"}' >"$caller"
+model="$FAKE/api/repos_id4me-operations_id4me-delivery_contents_.github_workflows_risk.yml.json"
+cp "$root/.github/workflows/risk.yml" "$model"
+cp "$model" "$caller"
 jq '. + {id: 7, source_type: "Repository", source: "id4me-operations/id4me-dashboard", current_user_can_bypass: "never", rules: (.rules | reverse | map(if .type == "pull_request" then .parameters += {required_reviewers: []} else . end))}' \
   "$FAKE/decl/main.json" >"${api}_7.json"
 out=$("$root/scripts/rulesets.sh" check) || { echo "a matching ruleset is drift: $out"; exit 1; }
@@ -62,6 +64,13 @@ jq -se '[.[] | .rules[]? | select(.type == "required_status_checks") | .paramete
   { echo "apply dropped riskelle the live ruleset already required: $(cat "$FAKE/posted")"; exit 1; }
 grep -q 'id4me-dashboard: main: riskelle kept: the live ruleset requires it' <<<"$out" || { echo "apply said: $out"; exit 1; }
 
+echo 'gh: Bad Gateway (HTTP 502)' >"${api}_7.json.err"
+: >"$FAKE/writes"
+if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply with an unreadable live ruleset succeeded: $out"; exit 1; fi
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset whose live riskelle requirement could not be read: $(cat "$FAKE/writes")"; exit 1; }
+grep -q 'id4me-dashboard: main: not applied: the live ruleset 7 could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
+rm "${api}_7.json.err"
+
 echo 'gh: Bad Gateway (HTTP 502)' >"$caller.err"
 : >"$FAKE/writes"
 : >"$FAKE/posted"
@@ -69,7 +78,14 @@ if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard
 [ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset while the riskelle caller could not be read: $(cat "$FAKE/writes")"; exit 1; }
 grep -q 'id4me-dashboard: main: not applied: whether the repo.s default branch has .github/workflows/risk.yml could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
 rm "$caller.err"
-echo '{"path":".github/workflows/risk.yml"}' >"$caller"
+cp "$model" "$caller"
+
+jq '. + {id: 7, source_type: "Repository"}' "$FAKE/decl/main.json" >"${api}_7.json"
+sed 's/cancel-in-progress: true/cancel-in-progress: false/' "$model" >"$caller"
+if out=$("$root/scripts/rulesets.sh" check id4me-dashboard); then echo "a risk.yml unlike the model went unreported: $out"; exit 1; fi
+grep -q "id4me-dashboard: .github/workflows/risk.yml differs from id4me-operations/id4me-delivery's on main" <<<"$out" || { echo "check said: $out"; exit 1; }
+grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
+cp "$model" "$caller"
 
 unset RULESETS_DIR
 mkdir -p "$FAKE/main"

@@ -132,13 +132,15 @@ With no repo named, both cover every repo of the organisation that is not
 archived. While `main` requires `riskelle`, `apply` gives a repo whose default
 branch has no `.github/workflows/risk.yml` the rest of the ruleset without
 `riskelle`, unless its live ruleset already requires it, which is kept. A repo
-where that file cannot be read is not applied at all. Either way apply says so
-and exits non-zero, so no repo is held by a status it cannot post and no
-required `riskelle` is dropped. Until every repo's caller lands, `check` and
-the factory's doctor report that difference for the repos still without one. A
-new repo gets its rulesets when it is created: `scripts/rulesets.sh apply
-<repo>`. `check` is the drift check; the factory's doctor runs the same
-comparison read-only.
+where that file, or its live ruleset, cannot be read is not applied at all.
+Either way apply says so and exits non-zero, so no repo is held by a status it
+cannot post and no required `riskelle` is dropped. `check` also reports a repo
+whose `risk.yml` differs from this repo's on main, the model every caller
+copies, since a changed caller can post a `riskelle` status the model would not.
+Until every repo's caller lands, `check` and the factory's doctor report that
+difference for the repos still without one. A new repo gets its rulesets when
+it is created: `scripts/rulesets.sh apply <repo>`. `check` is the drift check;
+the factory's doctor runs the same comparison read-only.
 
 ## Lab deploys
 
