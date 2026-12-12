@@ -243,21 +243,35 @@ organisation needs `scripts/identity.sh apply reviewer` before the next review. 
 `riskelle.yml` scores a pull request with riskelle and posts a `riskelle`
 status, always `success`. Every id4me-operations repo calls it from
 `.github/workflows/risk.yml` on a pull request's open, push and reopen (this
-repo's own is the model), and `main` requires its status. The status is always
-`success`, so requiring it proves that the head was scored, not that the score
-is low; id4me-reviewer weighs the score itself. `actions/rerun-lost` re-runs,
-once, a failed PR check job whose self-hosted runner GitHub lost, when the job
-is on the caller's allow-list. A repo calls them at `main`:
+repo's own is the model, and `scripts/rulesets.sh check` flags a repo whose
+copy differs), and `main` requires its status. The status is always `success`,
+so requiring it proves that the head was scored, not that the score is low;
+id4me-reviewer weighs the score itself.
 
-```yaml
-    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main
-```
+risk.yml runs on `pull_request_target`, so GitHub takes it from the base
+branch, not from the pull request: a PR cannot change what scores it, even one
+that changes `.github/`. It calls `riskelle.yml` at a pinned commit of this
+repo's main, so a later change here reaches a repo only through a reviewed
+change of its pin. riskelle.yml checks out the base branch with full history
+and reads the PR's head only as commits to score, never running anything from
+it. It is given no secret, only its token's `contents: read`, `statuses: write`
+and `pull-requests: write`. tests/run.sh holds risk.yml as the only workflow
+here on `pull_request_target`. Because GitHub runs a `pull_request_target`
+workflow only from the base branch, the PR that adds a repo's risk.yml is not
+scored by it: each caller lands before main requires `riskelle` there.
+
+`actions/rerun-lost` re-runs, once, a failed PR check job whose self-hosted
+runner GitHub lost, when the job is on the caller's allow-list. A repo calls it
+at `main`:
 
 ```yaml
       - uses: id4me-operations/id4me-delivery/actions/rerun-lost@main
         with:
           jobs: check
 ```
+
+The id4me-services repos call `riskelle.yml@main` on `pull_request`, and
+nothing there requires or reads the status.
 
 ## Tests
 

@@ -43,8 +43,11 @@ statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") 
 ours=$(jq -s 'add // [] | [.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")]' <<<"$statuses") ||
   { echo "review: cannot read the riskelle status of $repo at ${head:0:12}" >&2; exit 1; }
 risk=$(jq -r '[.[] | select(.state == "success")] | first | .description // empty' <<<"$ours")
+scores=$(jq -r '[.[] | select(.state == "success") | .description] | unique | length' <<<"$ours")
 newest=$(jq -r 'first | .state // empty' <<<"$ours")
-if [ -z "$risk" ]; then
+if [ "$scores" -gt 1 ]; then
+  score="riskelle: not trusted (${head:0:12} carries $scores different successful riskelle statuses from github-actions[bot], so one was not posted by risk.yml)"
+elif [ -z "$risk" ]; then
   score="riskelle: not scored (no riskelle status from github-actions[bot] on ${head:0:12})"
 elif [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]; then
   score="riskelle: $risk"
@@ -57,9 +60,7 @@ fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
 if grep -q '^\.github/' <<<"$files"; then
-  claimed=""
-  [[ $score =~ ^riskelle:\ ((Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100) ]] && claimed="; it reads ${BASH_REMATCH[1]}"
-  score="riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status${claimed})"
+  score="$score (this PR changes .github/: risk.yml runs on pull_request_target from the base branch, so this PR cannot change what scores it, but read any workflow it adds or changes for a step that posts statuses)"
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 

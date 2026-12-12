@@ -1,7 +1,7 @@
 name: risk
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 concurrency:
@@ -14,4 +14,4 @@ jobs:
       contents: read
       pull-requests: write
       statuses: write
-    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main
+    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@6abc590574cf7985634d8f29b2085ec09f7d18b4

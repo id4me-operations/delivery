@@ -102,15 +102,15 @@ setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 printf '%s\n' src/x.go .github/workflows/risk.yml >"$T/files"
 st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status; it reads Low · 2 / 100)" ] &&
-  pass "a PR that changes .github/ has its score not trusted" || bad "untrusted: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 2 / 100 (this PR changes .github/: risk.yml runs on pull_request_target from the base branch, so this PR cannot change what scores it, but read any workflow it adds or changes for a step that posts statuses)" ] &&
+  pass "a PR that changes .github/ keeps its score, with a note" || bad "flag: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-printf '%s\n' .github/actions/x/action.yml >"$T/files"
+echo '[{"context":"riskelle","state":"success","description":"Low · 1 / 100","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"High · 70 / 100","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"High · 70 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status)" ] &&
-  pass "an unscored PR that changes .github/ is not trusted, naming no score" || bad "untrusted unscored: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (${HEAD1:0:12} carries 2 different successful riskelle statuses from github-actions[bot], so one was not posted by risk.yml)" ] &&
+  pass "two different riskelle scores on the head are not trusted" || bad "disagree: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
