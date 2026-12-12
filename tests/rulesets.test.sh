@@ -72,6 +72,15 @@ grep -q "id4me-dashboard: .github/workflows/risk.yml differs from id4me-operatio
 grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
 cp "$model" "$caller"
 
+dapi="$FAKE/api/repos_id4me-operations_id4me-delivery_rulesets"
+echo '[{"id":8,"name":"main","source_type":"Repository"}]' >"$dapi.json"
+jq '. + {id: 8, source_type: "Repository"}' "$FAKE/decl/main.json" >"${dapi}_8.json"
+sed 's/^  pull_request_target:$/  pull_request:/' "$model" >"$FAKE/api/repos_id4me-operations_id4me-delivery_contents_.github_workflows_risk.yml.json"
+out=$("$root/scripts/rulesets.sh" check id4me-delivery) || { echo "id4me-delivery's own pull_request caller was reported: $out"; exit 1; }
+if grep -q 'risk.yml' <<<"$out"; then echo "check compared id4me-delivery's own caller with callers/risk.yml: $out"; exit 1; fi
+cp "$model" "$caller"
+out=$("$root/scripts/rulesets.sh" check id4me-dashboard) || { echo "a private repo whose caller matches callers/risk.yml was reported: $out"; exit 1; }
+
 unset RULESETS_DIR
 mkdir -p "$FAKE/main"
 echo '[{"name":"main.json"},{"name":"README"}]' >"$FAKE/api/repos_id4me-operations_id4me-delivery_contents_rulesets.json"

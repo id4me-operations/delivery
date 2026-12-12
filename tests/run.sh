@@ -65,6 +65,9 @@ need "risk.yml does not call riskelle.yml at a pinned commit" grep -qxE '    use
 never "riskelle.yml checks out a ref of its own, which could put the PR's head in the working tree" grep -qE '^ +ref:' "$root/.github/workflows/riskelle.yml"
 never "riskelle.yml is given a secret" grep -q 'secrets' "$root/.github/workflows/risk.yml" "$root/.github/workflows/riskelle.yml"
 need "risk.yml has no top-level least-privilege permissions" grep -qxF 'permissions: {}' "$root/.github/workflows/risk.yml"
+need "callers/risk.yml has no top-level least-privilege permissions" grep -qxF 'permissions: {}' "$root/callers/risk.yml"
+need "risk.yml does not call riskelle.yml at the audited commit" grep -qxF '    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@6abc590574cf7985634d8f29b2085ec09f7d18b4' "$root/.github/workflows/risk.yml"
+need "callers/risk.yml does not call riskelle.yml at the audited commit" grep -qxF '    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@6abc590574cf7985634d8f29b2085ec09f7d18b4' "$root/callers/risk.yml"
 need "riskelle.yml has no top-level least-privilege permissions" grep -qxF 'permissions: {}' "$root/.github/workflows/riskelle.yml"
 need "risk.yml cannot post the riskelle status" grep -qxF '      statuses: write' "$root/.github/workflows/risk.yml"
 
