@@ -10,9 +10,10 @@ Your working directory holds:
 - `REVIEW.md`: the target repository's own review rules, from its base branch.
 - `riskelle.txt`: riskelle's score of the head, from the `riskelle` status
   that the repository's risk.yml posted (`riskelle: <Level> · <total> / 100`),
-  or why it is not: `not scored`, or `not read` (a description not in that
-  shape). A score followed by "this PR changes .github/" may come from the
-  PR's own workflows: read it against the diff.
+  or why it is not: `not scored`, `not read` (a description not in that
+  shape), or `not trusted` (the PR changes the risk.yml that posts it, and it
+  differs from id4me-delivery's model). A score followed by "this PR changes
+  .github/" may come from the PR's own workflows: read it against the diff.
 
 Read all five. Then judge the diff against `criteria.md` and `REVIEW.md`.
 

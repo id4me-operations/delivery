@@ -2,6 +2,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
+cleanup() { rm -rf "${bare:-}"; [ -n "${RULESETS_DIR:-}" ] || rm -rf "${dir:-}"; }
+trap cleanup EXIT
 
 usage() { echo "usage: $0 check|apply [repo...]" >&2; exit 2; }
 
@@ -21,7 +23,6 @@ declarations() {
     return
   fi
   dir=$(mktemp -d)
-  trap 'rm -rf "$dir"' EXIT
   local f
   for f in $("$GH" api "repos/$ORG/$DELIVERY_REPO/contents/rulesets?ref=main" --jq '.[] | select(.name | endswith(".json")) | .name' </dev/null); do
     "$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/rulesets/$f?ref=main" </dev/null >"$dir/$f"
@@ -116,7 +117,6 @@ apply() {
   [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
   local repo decl name id held=0 rc=0 caller live
   bare=$(mktemp -d)
-  trap 'rm -rf "$bare"; [ -n "${RULESETS_DIR:-}" ] || rm -rf "$dir"' EXIT
   for repo in $(repos "$@"); do
     caller=""
     for decl in "$dir"/*.json; do

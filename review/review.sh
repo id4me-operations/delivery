@@ -59,6 +59,13 @@ files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].f
 if grep -q '^\.github/' <<<"$files"; then
   score="$score (this PR changes .github/, so its own workflows may have posted this status: read it against the diff)"
 fi
+if grep -qx '\.github/workflows/risk\.yml' <<<"$files"; then
+  model=$(gh api -H "Accept: application/vnd.github.raw" "repos/id4me-operations/id4me-delivery/contents/.github/workflows/risk.yml?ref=main") ||
+    { echo "review: cannot read id4me-operations/id4me-delivery's .github/workflows/risk.yml on main" >&2; exit 1; }
+  caller=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/.github/workflows/risk.yml?ref=$head" 2>/dev/null) || caller=""
+  [ "$caller" = "$model" ] ||
+    score="riskelle: not trusted (this PR changes .github/workflows/risk.yml, which posts the riskelle status, and at ${head:0:12} it differs from id4me-operations/id4me-delivery's on main)"
+fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
