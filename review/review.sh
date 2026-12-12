@@ -20,6 +20,13 @@ state=$(jq -r .state <<<"$pr_json")
 head=$(jq -r .head.sha <<<"$pr_json")
 base=$(jq -r .base.ref <<<"$pr_json")
 [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "review: no head commit" >&2; exit 1; }
+author=$(jq -r '.user.login // ""' <<<"$pr_json")
+owner="${OWNER_APPROVER:-bobmcallan}"
+gated=no
+for org in ${LEVEL_GATED_ORGS-id4me-services}; do
+  [ "$org" != "${repo%%/*}" ] || gated=yes
+done
+status_only=no
 
 mark="pr-review workflow at ${head:0:12} (run "
 reviews=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -s 'add // []')
@@ -38,7 +45,11 @@ if [ "$(at_head APPROVED)" -gt 0 ]; then
     echo "review: $bot already approved $repo#$pr at ${head:0:12}, with id4me-reviewer/approved there; nothing to do"
     exit 0
   fi
-  echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
+  if [ "$gated" = yes ]; then
+    status_only=yes
+  else
+    echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
+  fi
 fi
 
 statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") ||
@@ -70,6 +81,54 @@ if grep -q '^\.github/' <<<"$files"; then
   fi
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
+
+set_approved() {
+  jq -n --arg u "${GITHUB_SERVER_URL:-https://github.com}/$repo/pull/$pr" \
+    '{state: "success", context: "id4me-reviewer/approved", description: "Approved by id4me-reviewer[bot]", target_url: $u}' |
+    gh api -X POST "repos/$repo/statuses/$head" --input - -q '"set status \(.context)=\(.state) at \(.url | split("/") | last | .[0:12])"' ||
+    { echo "review: approved, but could not set the id4me-reviewer/approved status on ${head:0:12}" >&2; exit 4; }
+}
+level=High
+if [ "$scores" -le 1 ] && [ "$newest" = success ] && [[ $risk =~ ^(Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100$ ]]; then
+  level=${BASH_REMATCH[1]}
+fi
+owner_verdict=$(jq -r --arg o "$owner" --arg c "$head" '[.[] | select(.user.login == $o and (.state == "APPROVED" or .state == "CHANGES_REQUESTED"))] | last | select(. != null and .commit_id == $c) | .state' <<<"$reviews")
+gate_line=""
+if [ "$gated" = yes ]; then
+  passes=no
+  case "$level" in
+    Low|approved-by-rule) [ "$owner_verdict" = CHANGES_REQUESTED ] || passes=yes ;;
+  esac
+  if [ "$owner_verdict" = APPROVED ] && [ "$author" != "$owner" ]; then
+    passes=yes
+  fi
+  if [ "$passes" = no ]; then
+    if [ "$author" = "$owner" ]; then
+      gate_line="riskelle $level: id4me-reviewer/approved is not set at ${head:0:12}: $owner opened this pull request, and an approval by its own author does not count"
+    else
+      gate_line="riskelle $level: id4me-reviewer/approved waits on $owner's approval of ${head:0:12}"
+    fi
+  fi
+fi
+if [ "$status_only" = yes ]; then
+  if [ -n "$gate_line" ]; then
+    echo "review: $bot approved $repo#$pr at ${head:0:12}; $gate_line; nothing to do"
+    exit 0
+  fi
+  echo "review: $bot approved $repo#$pr at ${head:0:12} and the level's approvals are in; setting id4me-reviewer/approved without a second review"
+  set_approved
+  exit 0
+fi
+
+wf_events() {
+  python3 -c '
+import sys, yaml
+doc = yaml.safe_load(sys.stdin.read())
+on = doc.get("on", doc.get(True)) if isinstance(doc, dict) else None
+for event in ([on] if isinstance(on, str) else on or []):
+    print(event)
+' <<<"$1" 2>/dev/null
+}
 
 grants_safe() {
   python3 -c '
@@ -106,11 +165,7 @@ if [ -n "$ledger" ]; then
   for wf in "${!wtext[@]}"; do
     text=${wtext[$wf]}
     if [ "$wf" = .github/workflows/risk.yml ] && [ "$repo" = "${RISK_ON_PULL_REQUEST:-id4me-operations/id4me-delivery}" ] && ! grep -qxF "$wf" <<<"$files"; then continue; fi
-    events=$(awk '
-      /^("?on"?|true):/ { f = 1; s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); sub(/#.*/, "", s); gsub(/[][{},"\047]/, " ", s); n = split(s, a, " "); for (i = 1; i <= n; i++) print a[i]; next }
-      f && /^[^[:space:]#]/ { f = 0 }
-      f && /^[[:space:]]+[^[:space:]#]/ { match($0, /^[[:space:]]+/); if (!ind) ind = RLENGTH; if (RLENGTH == ind) { k = $0; sub(/^[[:space:]]+(-[[:space:]]*)?/, "", k); sub(/[[:space:]]*(:.*|#.*)?$/, "", k); gsub(/["\047]/, "", k); print k } }
-    ' <<<"$text" | sed 's/:$//')
+    events=$(wf_events "$text" || true)
     if [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events"; then
       if ! grep -qx workflow_call <<<"$events" || ! grep -qxF "$wf" <<<"$callers"; then continue; fi
     fi
@@ -121,7 +176,7 @@ if [ -n "$ledger" ]; then
   if [ -n "$unsafe" ]; then
     facts=$(printf '%s\n- riskelle: fails: at this head%s run from the PR'"'"'s branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no top-level permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
     facts_ok=no
-  elif [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
+  elif [ -n "$risk" ] && [ "$newest" = success ] && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
     facts=$(printf '%s\n- riskelle: holds: riskelle scored %s' "$facts" "${head:0:12}")
   else
     facts=$(printf '%s\n- riskelle: fails: %s; the newest riskelle status from github-actions[bot] on %s must be a success with a score' "$facts" "$score" "${head:0:12}")
@@ -131,7 +186,6 @@ fi
 printf '%s' "$reviews" >"$work/reviews.json"
 gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/comments.json"
 gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/inline.json"
-author=$(jq -r '.user.login // ""' <<<"$pr_json")
 jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --slurpfile i "$work/inline.json" --arg a "$author" --arg b "$bot" '
   def counts: .user.login == $a or .user.login == $b or ((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"));
   def who: .user.login + (if .user.login == $a and .user.login != $b and ((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR") | not) then " (the PR'"'"'s author: context, not an answer)" else "" end);
@@ -198,6 +252,7 @@ now_head=$(gh api "repos/$repo/pulls/$pr" -q .head.sha)
 
 verdict=""
 [ -z "$held" ] || verdict="Changes requested: $held."
+[ -n "$held" ] || verdict="$gate_line"
 facts_block=""
 [ -z "$facts" ] || facts_block=$(printf 'Process facts:\n%s' "$facts")
 blocking_block=""
@@ -209,8 +264,8 @@ body=$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' "$score" "$facts_block"
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'
 [ "$event" = APPROVE ] || exit 3
-
-jq -n --arg u "${GITHUB_SERVER_URL:-https://github.com}/$repo/pull/$pr" \
-  '{state: "success", context: "id4me-reviewer/approved", description: "Approved by id4me-reviewer[bot]", target_url: $u}' |
-  gh api -X POST "repos/$repo/statuses/$head" --input - -q '"set status \(.context)=\(.state) at \(.url | split("/") | last | .[0:12])"' ||
-  { echo "review: approved, but could not set the id4me-reviewer/approved status on ${head:0:12}" >&2; exit 4; }
+if [ -n "$gate_line" ]; then
+  echo "review: $gate_line"
+  exit 0
+fi
+set_approved

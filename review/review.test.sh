@@ -402,12 +402,14 @@ wf inline.yml 'on: [pull_request_target]\njobs:\n  a:\n    permissions:\n      s
 printf '%s\n' .github/workflows/quoted.yml .github/workflows/listed.yml >>"$T/files"
 wf quoted.yml '"on":\n  pull_request_target:\n    types: [opened]\njobs:\n  a:\n    permissions:\n      statuses: write\n'
 wf listed.yml 'on:\n  - pull_request_target\njobs:\n  a:\n    permissions:\n      statuses: write\n'
+printf '%s\n' .github/workflows/flow.yml >>"$T/files"
+wf flow.yml 'on: {pull_request_target: {types: [opened]}}\njobs:\n  a:\n    permissions:\n      statuses: write\n'
 st=$(lrun)
 [ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "workflows on pull_request_target, or read-only, or removed, leave the riskelle fact holding" || bad "safe workflows: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
 teardown
 
-for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull_request:\njobs:\n  a:\n    permissions:\n      contents: read\n|job-level permissions only" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write" "on:\n  pull_request:\npermissions: {contents: read, statuses: write}\n|flow-style statuses write" "on:\n  pull_request:\npermissions:\n  statuses: \"write\"\n|quoted write" "on:\n  pull_request_target:\n  merge_queue_new_event:\npermissions:\n  statuses: write\n|an event not on the allow-list" "on:\n  - pull_request_target\n  - push\npermissions:\n  actions: write\n|a listed push" "on: push\njobs: {}\n|a scalar push with no permissions" "name: x\njobs: {}\n|no on key at all"; do
+for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  pull_request:\njobs:\n  a:\n    permissions:\n      contents: read\n|job-level permissions only" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write" "on:\n  pull_request:\npermissions: {contents: read, statuses: write}\n|flow-style statuses write" "on:\n  pull_request:\npermissions:\n  statuses: \"write\"\n|quoted write" "on:\n  pull_request_target:\n  merge_queue_new_event:\npermissions:\n  statuses: write\n|an event not on the allow-list" "on:\n  - pull_request_target\n  - push\npermissions:\n  actions: write\n|a listed push" "on: push\njobs: {}\n|a scalar push with no permissions" "name: x\njobs: {}\n|no on key at all" "on: {pull_request_target: {types: [opened]}, push: {}}\npermissions:\n  statuses: write\n|a flow-mapping push" "on: [pull_request_target\npermissions: {}\n|unparseable YAML"; do
   setup '{"decision": "accept", "notes": ""}'
   ledger
   printf '%s\n' .github/workflows/x.yml >"$T/files"
@@ -520,5 +522,113 @@ st=$(lrun)
 grep -qx 'SATELLE_TOKEN=stub-satelle' "$T/facts.env" && ! grep -q 'SATELLE_TOKEN' "$T/gh.env" &&
   pass "the ledger token reaches facts.sh and no other command" || bad "token scope: facts $(grep SATELLE "$T/facts.env" 2>/dev/null), gh $(grep SATELLE "$T/gh.env" 2>/dev/null)"
 teardown
+
+gate() { LEVEL_GATED_ORGS=o "$HERE/review.sh" o/r 7 >"$T/out" 2>&1; echo $?; }
+risk_is() { jq -n --arg d "$1" '[{context: "riskelle", state: "success", description: $d, creator: {login: "github-actions[bot]"}}]' >"$T/statuses.json"; }
+verdicts() { jq -n --arg u "$1" --arg s "$2" --arg c "$3" '[{user: {login: $u}, state: $s, commit_id: $c, submitted_at: "2026-12-12T01:00:00Z", body: ""}]' >"$T/reviews.json"; }
+waits="riskelle Medium: id4me-reviewer/approved waits on bobmcallan's approval of ${HEAD1:0:12}"
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Low · 4 / 100"
+st=$(gate)
+[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && [ "$(jq -r .state "$T/status.json" 2>/dev/null)" = success ] &&
+  pass "level-gated org, riskelle Low: the reviewer's approval alone sets id4me-reviewer/approved" || bad "gated Low: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "approved-by-rule · 30 / 100"
+st=$(gate)
+[ "$st" -eq 0 ] && [ -e "$T/status.json" ] && pass "level-gated org, approved-by-rule: the reviewer's approval alone sets the status" || bad "gated by rule: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+st=$(gate)
+[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && [ ! -e "$T/status.json" ] &&
+  grep -qxF "$waits" <<<"$(jq -r .body "$T/posted.json")" && grep -qF "$waits" "$T/out" &&
+  pass "level-gated org, riskelle Medium without the owner's approval: APPROVE naming the wait, no status" || bad "gated Medium: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null) $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "High · 70 / 100"
+verdicts bobmcallan APPROVED "$HEAD1"
+st=$(gate)
+[ "$st" -eq 0 ] && [ "$(jq -r .state "$T/status.json" 2>/dev/null)" = success ] && [ "$(cat "$T/status.sha" 2>/dev/null)" = "statuses/$HEAD1" ] &&
+  pass "level-gated org, riskelle High with the owner's approval of the exact head: the status is set" || bad "gated High approved: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+verdicts bobmcallan APPROVED "$HEAD2"
+st=$(gate)
+[ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] && grep -qxF "$waits" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "level-gated org: the owner's approval of an earlier head does not count" || bad "gated earlier head: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+verdicts someone APPROVED "$HEAD1"
+st=$(gate)
+[ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] && pass "level-gated org: another person's approval does not stand for the owner's" || bad "gated other approver: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Low · 4 / 100"
+verdicts bobmcallan CHANGES_REQUESTED "$HEAD1"
+st=$(gate)
+[ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] && grep -qxF "riskelle Low: id4me-reviewer/approved waits on bobmcallan's approval of ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "level-gated org, riskelle Low: the owner's change request at the head holds the status" || bad "gated Low changes requested: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Low · 4 / 100"
+verdicts bobmcallan CHANGES_REQUESTED "$HEAD2"
+st=$(gate)
+[ "$st" -eq 0 ] && [ -e "$T/status.json" ] && pass "level-gated org, riskelle Low: a change request at an earlier head does not hold this head" || bad "gated Low earlier change request: exit $st: $(cat "$T/out")"
+teardown
+
+for case in "[]|unscored" '[{"context":"riskelle","state":"success","description":"Low · 4 / 100","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"Low · 9 / 100","creator":{"login":"github-actions[bot]"}}]|not trusted' '[{"context":"riskelle","state":"success","description":"low risk","creator":{"login":"github-actions[bot]"}}]|not read' '[{"context":"riskelle","state":"pending","description":"x","creator":{"login":"github-actions[bot]"}},{"context":"riskelle","state":"success","description":"Low · 4 / 100","creator":{"login":"github-actions[bot]"}}]|a newest status that is not a success'; do
+  setup '{"decision": "accept", "notes": ""}'
+  printf '%s' "${case%%|*}" >"$T/statuses.json"
+  st=$(gate)
+  [ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] && grep -qxF "riskelle High: id4me-reviewer/approved waits on bobmcallan's approval of ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+    pass "level-gated org: ${case##*|} reads as High" || bad "gated ${case##*|}: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+  teardown
+done
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+verdicts dev APPROVED "$HEAD1"
+st=$(OWNER_APPROVER=dev gate)
+[ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] &&
+  grep -qxF "riskelle Medium: id4me-reviewer/approved is not set at ${HEAD1:0:12}: dev opened this pull request, and an approval by its own author does not count" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "level-gated org: the owner's approval of a PR the owner opened does not count" || bad "gated own PR: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+jq -n --arg c "$HEAD1" --arg m "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 5)." '[{user: {login: "id4me-reviewer[bot]"}, state: "APPROVED", commit_id: $c, submitted_at: "2026-12-12T01:00:00Z", body: $m}, {user: {login: "bobmcallan"}, state: "APPROVED", commit_id: $c, submitted_at: "2026-12-12T02:00:00Z", body: ""}]' >"$T/reviews.json"
+st=$(gate)
+[ "$st" -eq 0 ] && [ "$(jq -r .state "$T/status.json" 2>/dev/null)" = success ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" &&
+  pass "level-gated org, asked again once the owner approved: the status is set without a second review" || bad "gated status only: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+jq -n --arg c "$HEAD1" --arg m "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${HEAD1:0:12} (run 5)." '[{user: {login: "id4me-reviewer[bot]"}, state: "APPROVED", commit_id: $c, submitted_at: "2026-12-12T01:00:00Z", body: $m}]' >"$T/reviews.json"
+st=$(gate)
+[ "$st" -eq 0 ] && [ ! -e "$T/status.json" ] && [ ! -e "$T/posted.json" ] && ! grep -q "^claude" "$T/calls" && grep -qF "$waits; nothing to do" "$T/out" &&
+  pass "level-gated org, asked again before the owner approved: nothing posted, nothing set, the wait is named" || bad "gated still waiting: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+risk_is "Medium · 40 / 100"
+st=$(run)
+[ "$st" -eq 0 ] && [ -e "$T/status.json" ] && ! grep -q "waits on" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "an organisation that is not level-gated: the reviewer's approval alone sets the status at Medium" || bad "ungated Medium: exit $st: $(cat "$T/out")"
+teardown
+
+grep -qF 'LEVEL_GATED_ORGS-id4me-services' "$HERE/review.sh" && grep -qF 'OWNER_APPROVER:-bobmcallan' "$HERE/review.sh" &&
+  pass "id4me-services is level-gated by default, with bobmcallan as the owner" || bad "defaults changed"
 
 exit $fail

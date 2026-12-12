@@ -28,6 +28,7 @@ on its base branch.
 ## Do not reject for
 
 - Style, naming or structure that works.
-- Missing nice-to-haves. Note them as `FOLLOW-UP:`.
+- Missing nice-to-haves. List them as considerations, which never hold a
+  pull request; only what it must change before it lands is blocking.
 - Requirements that neither these rules, `REVIEW.md` nor the PR's own stated
   intent contain.
