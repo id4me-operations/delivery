@@ -18,6 +18,9 @@ setup() {
   echo "$HEAD1" >"$T/head_after"
   echo '[]' >"$T/reviews.json"
   echo '[]' >"$T/statuses.json"
+  echo '[]' >"$T/comments.json"
+  echo '[]' >"$T/inline.json"
+  mkdir -p "$T/tree/.github/workflows"
   echo src/x.go >"$T/files"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
@@ -36,7 +39,11 @@ case "$args" in
     cat >"$STUB/posted.json"
     echo "posted $(jq -r .event "$STUB/posted.json") review 99 by id4me-reviewer[bot] at $(jq -r '.commit_id[0:12]' "$STUB/posted.json")" ;;
   *"repos/o/r/pulls/7/reviews"*) cat "$STUB/reviews.json" ;;
+  *"repos/o/r/pulls/7/files"*removed*) cat "$STUB/removed" 2>/dev/null || true ;;
   *"repos/o/r/pulls/7/files"*) cat "$STUB/files" ;;
+  *"repos/o/r/pulls/7/comments"*) cat "$STUB/inline.json" ;;
+  *"repos/o/r/issues/7/comments"*) cat "$STUB/comments.json" ;;
+  *"contents/.github/"*) f=$(grep -oE 'contents/[^? ]+' <<<"$args"); cat "$STUB/tree/${f#contents/}" 2>/dev/null || { echo "HTTP 404" >&2; exit 1; } ;;
   *"/actions/"*) echo "HTTP 403: Resource not accessible by integration" >&2; exit 1 ;;
   *"repos/o/r/commits/"*"/statuses"*)
     [ -e "$STUB/statuses_fail" ] && { echo "HTTP 502" >&2; exit 1; }
@@ -273,6 +280,7 @@ teardown
 setup '{"decision": "accept", "notes": ""}'
 ledger
 printf '%s\n' src/x.go .github/workflows/risk.yml >"$T/files"
+printf 'on:\n  pull_request_target:\npermissions:\n  statuses: write\n' >"$T/tree/.github/workflows/risk.yml"
 st=$(lrun)
 [ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
   pass "a PR that changes .github/ keeps its score, so the riskelle fact holds" || bad "github fact: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
@@ -328,27 +336,63 @@ st=$(lrun)
   pass "a change request for a failed fact at the head is reviewed again once asked" || bad "fact re-review: exit $st: $(cat "$T/out")"
 teardown
 
-setup '{"decision": "accept", "notes": "FOLLOW-UP: a.sh:3: quote the path\nthe rest is fine"}'
-printf '%s\n' "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"0000000000000000000000000000000000000000\",\"body\":\"FOLLOW-UP: b.sh:1: name the file\\nok\"}]" >"$T/reviews.json"
+setup '{"decision": "accept", "notes": "fine", "blocking": ["a.sh:3: quote the path"], "considerations": ["tidy y later"]}'
+printf '%s\n' '[{"user":{"login":"id4me-reviewer[bot]"},"state":"APPROVED","commit_id":"0000000000000000000000000000000000000000","submitted_at":"2026-12-12T01:00:00Z","body":"FOLLOW-UP: b.sh:1: name the file"}]' >"$T/reviews.json"
+printf '%s\n' '[{"user":{"login":"dev"},"created_at":"2026-12-12T02:00:00Z","body":"b.sh names it on line 1 now"}]' >"$T/comments.json"
+printf '%s\n' '[{"user":{"login":"dev"},"created_at":"2026-12-12T03:00:00Z","path":"a.sh","line":3,"body":"why quote it?"}]' >"$T/inline.json"
 st=$(run)
+body=$(jq -r .body "$T/posted.json" 2>/dev/null)
 [ "$st" -eq 3 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = REQUEST_CHANGES ] && [ ! -e "$T/status.json" ] &&
-  pass "an open FOLLOW-UP: REQUEST_CHANGES, no status" || bad "follow-up: exit $st: $(cat "$T/out")"
-grep -q "^Changes requested: 1 FOLLOW-UP(s) are open: complete them in this pull request" <<<"$(jq -r .body "$T/posted.json")" &&
-  pass "the change request says to complete the follow-ups in the PR" || bad "follow-up body: $(jq -r .body "$T/posted.json")"
-grep -qx "FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && pass "the reviewer is given the earlier follow-ups" || bad "earlier: $(cat "$T/earlier.seen" 2>/dev/null)"
+  pass "a blocking item: REQUEST_CHANGES, no status" || bad "blocking: exit $st: $(cat "$T/out")"
+grep -q "^Changes requested: 1 blocking item(s) are open: complete them in this pull request" <<<"$body" &&
+  grep -qx "FOLLOW-UP: a.sh:3: quote the path" <<<"$body" && pass "the blocking item is a FOLLOW-UP line the factory's gates read" || bad "blocking body: $body"
+grep -qx -- "- tidy y later" <<<"$body" && grep -qx "Considerations, not blocking:" <<<"$body" && pass "considerations are listed apart" || bad "considerations: $body"
+grep -qx "FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && grep -q "b.sh names it on line 1 now" "$T/earlier.seen" && grep -q "^### comment on a.sh:3, by dev" "$T/earlier.seen" &&
+  pass "the reviewer is given the earlier reviews and the answers on the PR" || bad "earlier: $(cat "$T/earlier.seen" 2>/dev/null)"
+[ "$(grep -n "b.sh names it" "$T/earlier.seen" | cut -d: -f1)" -gt "$(grep -n "FOLLOW-UP: b.sh" "$T/earlier.seen" | cut -d: -f1)" ] &&
+  pass "the conversation is oldest first" || bad "order: $(cat "$T/earlier.seen")"
 teardown
 
-setup '{"decision": "accept", "notes": "1. FOLLOW-UP: a.sh:3: quote the path\n- RESOLVED: FOLLOW-UP: b.sh:1: name the file\nnot a breach. FOLLOW-UP: c.sh:2: test it"}'
-printf '%s\n' "[{\"user\":{\"login\":\"id4me-reviewer[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"0000000000000000000000000000000000000000\",\"body\":\"2. FOLLOW-UP: b.sh:1: name the file\\nok\"}]" >"$T/reviews.json"
+setup '{"decision": "accept", "notes": "consider FOLLOW-UP: x.sh:1: later", "blocking": [], "considerations": ["FOLLOW-UP: pin the action", "split the test"]}'
 st=$(run)
-[ "$st" -eq 3 ] && grep -q "^Changes requested: 2 FOLLOW-UP(s) are open" <<<"$(jq -r .body "$T/posted.json")" &&
-  pass "a FOLLOW-UP after a list marker or mid-line is open, a RESOLVED one is not" || bad "follow-up forms: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
-grep -qx "2. FOLLOW-UP: b.sh:1: name the file" "$T/earlier.seen" && pass "an earlier list-marked follow-up reaches the reviewer" || bad "earlier marked: $(cat "$T/earlier.seen" 2>/dev/null)"
+body=$(jq -r .body "$T/posted.json" 2>/dev/null)
+[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && [ -e "$T/status.json" ] &&
+  pass "considerations alone never hold the PR: APPROVE" || bad "considerations only: exit $st: $(cat "$T/out")"
+! grep -q "FOLLOW-UP" <<<"$body" && grep -qx -- "- follow-up: pin the action" <<<"$body" &&
+  pass "an approval carries no FOLLOW-UP marker, so the factory's gates do not hold it" || bad "marker in approval: $body"
+grep -qx "(none)" "$T/earlier.seen" && pass "a PR with no conversation gives (none)" || bad "no conversation: $(cat "$T/earlier.seen")"
 teardown
 
-setup '{"decision": "accept", "notes": "RESOLVED: FOLLOW-UP: b.sh:1: name the file"}'
-st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .event "$T/posted.json" 2>/dev/null)" = APPROVE ] && pass "every follow-up resolved: APPROVE" || bad "resolved: exit $st: $(cat "$T/out")"
+wf() { printf '%b' "$2" >"$T/tree/.github/workflows/$1"; }
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' src/x.go .github/workflows/risk.yml .github/workflows/ci.yml .github/workflows/old.yml >"$T/files"
+echo .github/workflows/old.yml >"$T/removed"
+wf risk.yml 'on:\n  pull_request_target:\n    types: [opened]\npermissions:\n  statuses: write\n'
+wf ci.yml 'on: [push, pull_request]\npermissions:\n  contents: read\njobs: {}\n'
+st=$(lrun)
+[ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "workflows on pull_request_target, or read-only, or removed, leave the riskelle fact holding" || bad "safe workflows: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+for case in "on:\n  pull_request:\njobs: {}\n|no permissions block" "on:\n  push:\npermissions:\n  statuses: write\n|statuses write" "\"on\": [pull_request]\npermissions: write-all\n|write-all" "on:\n  pull_request:\npermissions:\n  actions: write\n|actions write"; do
+  setup '{"decision": "accept", "notes": ""}'
+  ledger
+  printf '%s\n' .github/workflows/x.yml >"$T/files"
+  wf x.yml "${case%%|*}"
+  st=$(lrun)
+  [ "$st" -eq 3 ] && [ ! -e "$T/status.json" ] &&
+    grep -q -- "^- riskelle: fails: this PR changes .github/workflows/x.yml, run from its own branch" <<<"$(jq -r .body "$T/posted.json")" &&
+    pass "a PR workflow that could replace riskelle's status fails the riskelle fact: ${case##*|}" || bad "unsafe ${case##*|}: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+  teardown
+done
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' .github/workflows/gone.yml >"$T/files"
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "gone.yml (unreadable at" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a changed workflow that cannot be read fails closed" || bad "unreadable workflow: exit $st"
 teardown
 
 exit $fail

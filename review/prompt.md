@@ -16,30 +16,44 @@ Your working directory holds:
   from the base branch, so a PR cannot change what scores it. A score followed
   by "this PR changes .github/" is still the base's score: read any workflow
   the PR adds or changes for a step that posts statuses.
-- `earlier.md`: every `FOLLOW-UP:` line of id4me-reviewer's earlier reviews
-  of this PR, or `(none)`.
+- `earlier.md`: the conversation on this PR so far, oldest first: every
+  earlier review (with the head it reviewed), every comment and every comment
+  on a line, each with its author, or `(none)`.
 
 Read all six. Then judge the diff against `criteria.md` and `REVIEW.md`.
 
-- **Reject** only for a breach of those rules, or a defect that must not ship.
-  Name the file and line.
-- **Otherwise accept.** List your notes, most serious first.
-- **Follow-ups.** A concern this PR should complete before it lands, short of
-  a reject, is one line `FOLLOW-UP: <file>:<line>: <what to do>`. Every
-  FOLLOW-UP holds the PR: it is approved only once none is open, so raise one
-  only for work this PR's own change needs, never for work outside its scope,
-  which is a plain note. For each line in `earlier.md`, write
-  `RESOLVED: <that follow-up>` when this diff completes it, or repeat it as a
-  FOLLOW-UP when it does not.
+Sort everything you find into exactly one of two lists:
+
+- **`blocking`**: what this pull request must change before it lands: a
+  breach of those rules, a defect that must not ship, or work the PR's own
+  change needs and leaves undone. One item each, written
+  `<file>:<line>: <what to do>`. Any item holds the PR: the review requests
+  changes until the list is empty.
+- **`considerations`**: everything else worth saying: ideas, risks to watch,
+  work outside this PR's scope, style. They are listed with the review and
+  never hold it.
+
+Converge with the conversation in `earlier.md`:
+
+- An earlier blocking item this diff completes, or that an answer on the PR
+  settles, is done: leave it out of both lists. Repeat it in `blocking` only
+  when it is still undone and no answer settles it; then say what is still
+  missing.
+- Never repeat an earlier consideration, or a note an answer on the PR
+  already covers. If you think an answer is wrong and the issue must not
+  ship, make it blocking and say why the answer does not settle it.
+- A new blocking item at a later review is about what changed since the
+  earlier review, or a defect that must not ship that the earlier reviews
+  missed.
 
 Weigh riskelle's score: the higher it is, the closer you read the change's
-size, spread and untested files. The score alone is never a reason to reject.
+size, spread and untested files. The score alone is never a reason to block.
 Your review is posted with the score's line at its top, so do not repeat it.
 
-Do not reject for style or for a FOLLOW-UP-sized concern: `decision` stays
-`accept`, and the review requests changes for the open follow-ups itself. Do not invent
-requirements the rules and the PR's own stated intent do not contain.
+Do not block for style. Do not invent requirements the rules and the PR's
+own stated intent do not contain.
 
 Give your verdict as the structured output you are asked for: `decision` is
-`accept` or `reject`, and `notes` holds your notes as one string, most serious
-first.
+`reject` when a rule is breached or a defect must not ship, else `accept`;
+`notes` is a short summary of your reading, most serious first;
+`blocking` and `considerations` are the two lists, each possibly empty.

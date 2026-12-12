@@ -73,15 +73,37 @@ if [ -n "$ledger" ]; then
   facts=$(LEDGER_PROJECT="$ledger" "$here/facts.sh" "$repo" "$pr" "$(jq -r '.title // ""' <<<"$pr_json")") || fst=$?
   [ "$fst" -le 1 ] || { echo "review: cannot read the satelle ledger for $repo#$pr; nothing posted" >&2; exit 1; }
   [ "$fst" -eq 0 ] || facts_ok=no
-  if [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
+  unsafe=""
+  removed=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[] | select(.status == "removed") | .filename') ||
+    { echo "review: cannot read the files $repo#$pr removes" >&2; exit 1; }
+  for wf in $(grep -E '^\.github/workflows/[^/]+\.ya?ml$' <<<"$files" | grep -vxF -f <(printf '%s\n' "$removed") || true); do
+    text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$wf?ref=$head") || { unsafe="$unsafe $wf (unreadable at ${head:0:12})"; continue; }
+    triggers=$(awk '/^("?on"?|true):/ { f = 1; sub(/^[^:]*:/, ""); print; next } f && /^[^[:space:]#]/ { f = 0 } f' <<<"$text")
+    grep -qE '(^|[^a-z_])(push|pull_request|pull_request_review|pull_request_review_comment|workflow_run|workflow_dispatch|schedule|issue_comment|issues|check_run|check_suite|status|merge_group|repository_dispatch|release|create|delete|label)([^a-z_]|$)' <<<"$triggers" || continue
+    if grep -qE '^[[:space:]]*(statuses|actions):[[:space:]]*write|write-all' <<<"$text" || ! grep -qE '^[[:space:]]*permissions:' <<<"$text"; then
+      unsafe="$unsafe $wf"
+    fi
+  done
+  if [ -n "$unsafe" ]; then
+    facts=$(printf '%s\n- riskelle: fails: this PR changes%s, run from its own branch with a token that may write statuses or cancel runs (statuses or actions write, write-all, or no permissions block), so it could replace riskelle'"'"'s status on %s; run it only on pull_request_target or workflow_call, or give it permissions that cannot write statuses or actions' "$facts" "$unsafe" "${head:0:12}")
+    facts_ok=no
+  elif [ -n "$risk" ] && { [ -z "$newest" ] || [ "$newest" = success ]; } && [[ $score =~ ^riskelle:\ (Low|Medium|High|approved-by-rule)\  ]]; then
     facts=$(printf '%s\n- riskelle: holds: riskelle scored %s' "$facts" "${head:0:12}")
   else
     facts=$(printf '%s\n- riskelle: fails: %s; the newest riskelle status from github-actions[bot] on %s must be a success with a score' "$facts" "$score" "${head:0:12}")
     facts_ok=no
   fi
 fi
-jq -r --arg b "$bot" '[.[] | select(.user.login == $b) | (.body // "") | split("\n")[] | select(test("(?<!RESOLVED: )FOLLOW-UP:"))] | unique | if length == 0 then "(none)" else .[] end' \
-  <<<"$reviews" >"$work/earlier.md"
+printf '%s' "$reviews" >"$work/reviews.json"
+gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/comments.json"
+gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/inline.json"
+jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --slurpfile i "$work/inline.json" '
+  [($r[0][] | select((.body // "") != "") | {at: (.submitted_at // ""), who: .user.login, what: ("review, " + (.state // "") + " at " + ((.commit_id // "")[0:12]))}  + {body}),
+   ($c[0][] | {at: (.created_at // ""), who: .user.login, what: "comment", body}),
+   ($i[0][] | {at: (.created_at // ""), who: .user.login, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
+  | sort_by(.at) | if length == 0 then "(none)" else .[] | "### \(.what), by \(.who) \(.at)\n\n\(.body // "")\n" end' |
+  tail -c 100000 >"$work/earlier.md"
+rm -f "$work/reviews.json" "$work/comments.json" "$work/inline.json"
 
 jq '{repo: .base.repo.full_name, number, title, body, author: .user.login, base: .base.ref, head: .head.sha}' \
   <<<"$pr_json" >"$work/pr.json"
@@ -99,7 +121,7 @@ why() {
     <<<"${raw:-{\}}" >&2 2>/dev/null || printf 'review: reviewer output (not JSON): %s\n' "${raw:0:500}" >&2
 }
 st=0
-schema='{"type":"object","properties":{"decision":{"type":"string","enum":["accept","reject"]},"notes":{"type":"string"}},"required":["decision","notes"],"additionalProperties":false}'
+schema='{"type":"object","properties":{"decision":{"type":"string","enum":["accept","reject"]},"notes":{"type":"string"},"blocking":{"type":"array","items":{"type":"string"}},"considerations":{"type":"array","items":{"type":"string"}}},"required":["decision","notes","blocking","considerations"],"additionalProperties":false}'
 raw=$(cd "$work" && env -u GH_TOKEN -u GITHUB_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_TOKEN -u SATELLE_TOKEN "${REVIEW_LLM:-claude}" -p "$(cat "$here/prompt.md")" \
   --output-format json --allowedTools "Read,Grep,Glob" --model "${REVIEW_MODEL:-claude-opus-5-5}" \
   --json-schema "$schema" </dev/null 2>"$work/reviewer.err") || st=$?
@@ -110,18 +132,21 @@ if [ "$st" -ne 0 ]; then
 fi
 decision=$(jq -r 'if (.is_error // false) then empty else (.structured_output.decision // empty) end' <<<"$raw" 2>/dev/null || true)
 notes=$(jq -r '.structured_output.notes // ""' <<<"$raw" 2>/dev/null || true)
+notes=${notes//FOLLOW-UP/follow-up}
+blocking=$(jq -r '.structured_output.blocking // [] | .[] | gsub("[\r\n]+"; " ") | sub("^[[:space:]]*FOLLOW-UP:[[:space:]]*"; "") | "FOLLOW-UP: " + .' <<<"$raw" 2>/dev/null || true)
+considerations=$(jq -r '.structured_output.considerations // [] | .[] | gsub("[\r\n]+"; " ") | gsub("FOLLOW-UP"; "follow-up") | "- " + .' <<<"$raw" 2>/dev/null || true)
 case "$decision" in
   accept) event=APPROVE ;;
   reject) event=REQUEST_CHANGES ;;
   *) why "no readable verdict from the reviewer" 0; exit 1 ;;
 esac
-open=$({ grep -o 'FOLLOW-UP:' <<<"${notes//RESOLVED: FOLLOW-UP:/RESOLVED:}" || true; } | wc -l)
+open=$({ grep -c '^FOLLOW-UP: ' <<<"$blocking" || true; })
 held=""
 if [ "$facts_ok" != yes ]; then
   held="the process facts do not all hold"
 fi
 if [ "$open" -gt 0 ]; then
-  held="${held:+$held, and }$open FOLLOW-UP(s) are open: complete them in this pull request"
+  held="${held:+$held, and }$open blocking item(s) are open: complete them in this pull request"
 fi
 if [ -n "$held" ]; then
   event=REQUEST_CHANGES
@@ -134,7 +159,11 @@ verdict=""
 [ -z "$held" ] || verdict="Changes requested: $held."
 facts_block=""
 [ -z "$facts" ] || facts_block=$(printf 'Process facts:\n%s' "$facts")
-body=$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n' "$score" "$facts_block" "$verdict" "${notes:-No notes.}" \
+blocking_block=""
+[ -z "$blocking" ] || blocking_block=$(printf 'Blocking, to complete in this pull request:\n%s' "$blocking")
+considerations_block=""
+[ -z "$considerations" ] || considerations_block=$(printf 'Considerations, not blocking:\n%s' "$considerations")
+body=$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' "$score" "$facts_block" "$verdict" "${notes:-No notes.}" "$blocking_block" "$considerations_block" \
   "Independent review by the id4me-operations/id4me-delivery pr-review workflow at ${head:0:12} (run ${GITHUB_RUN_ID:-local})." | cat -s)
 jq -n --arg c "$head" --arg e "$event" --arg b "$body" '{commit_id: $c, event: $e, body: $b}' |
   gh api -X POST "repos/$repo/pulls/$pr/reviews" --input - -q '"posted \(.state) review \(.id) by \(.user.login) at \(.commit_id[0:12])"'

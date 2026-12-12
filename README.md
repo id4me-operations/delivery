@@ -252,10 +252,27 @@ inside that job, so no developer, session or machine can mint one.
   `repo:id4me-operations/id4me-delivery:ref:refs/heads/main`, audience
   `satelle.dev`. The token is masked, never written, and unset for the
   reviewer.
-- **Follow-ups.** The reviewer writes each concern the PR must complete as one
-  line `FOLLOW-UP: <file>:<line>: <what to do>`, is given the earlier reviews'
-  follow-ups (`earlier.md`) and marks each `RESOLVED:` or repeats it.
-  Follow-ups are completed in the PR: an open one holds the approval.
+- **Blocking items and considerations.** The reviewer sorts what it finds into
+  two lists: `blocking`, what this PR must change before it lands (a breach,
+  a defect, or work its own change leaves undone), and `considerations`, which
+  are listed and never hold it. Each blocking item is posted as a line
+  `FOLLOW-UP: <file>:<line>: <what to do>`, the marker the factory's gates
+  read; an approval carries no such line. So that reviews converge, the
+  reviewer is given the PR's conversation so far (`earlier.md`: every earlier
+  review, comment and line comment, oldest first). It does not repeat an
+  earlier consideration or a note an answer covers, and it repeats an earlier
+  blocking item only while it is undone and unanswered.
+- **A workflow that could replace riskelle's status.** In an id4me-operations
+  repo, the riskelle fact also fails when the PR adds or changes a workflow
+  that runs from the PR's own branch (any trigger but `pull_request_target`
+  or `workflow_call`) with a token that may write statuses or cancel runs:
+  `statuses: write`, `actions: write`, `write-all`, or no `permissions`
+  block. That is the one way a PR could cancel risk.yml's run and post its own
+  `riskelle` status. The gate reads it from the diff, at the head, rather than
+  tying each status to its run with `actions: read`, which id4me-reviewer's
+  token does not have. The fix is in the PR itself: run that workflow on
+  `pull_request_target`, or give it permissions that cannot write statuses or
+  actions.
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
