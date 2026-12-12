@@ -23,7 +23,7 @@ scripts/lib.sh                shared: the org and the gh command
 .github/workflows/riskelle.yml     reusable: riskelle's score on a pull request, called by every repo here and the id4me-services repos
 .github/workflows/risk.yml         this repo's own call of riskelle.yml on every pull request, on pull_request
 callers/risk.yml                   the caller every private repo copies, on pull_request_target
-review/                       the review: run.sh, app-token.sh, review.sh, prompt.md, criteria.md and their test
+review/                       the review: run.sh, app-token.sh, review.sh, facts.sh (the process facts from the satelle ledger), prompt.md, criteria.md and their tests
 actions/rerun-lost/           re-runs once a PR check job whose self-hosted runner was lost
 agent/                        the id4me-agent tool: agent_app.py, flow_http.py and their tests
 tests/run.sh                  offline checks against a fake gh, run by ci.yml
@@ -219,6 +219,69 @@ inside that job, so no developer, session or machine can mint one.
   private repos) or the PR's own on `pull_request` (this public repo). Owner,
   2026-12-12: "riskelle needs to be part of the review, if a pr is raised,
   riskelle is executed on the change."
+- **The PR-approve gate (id4me-operations).** Owner, 2026-12-12: "I do NOT
+  care who raises or approves, I care was the process followed. I trust the
+  workflow to enfoce that validation." So for a repo of id4me-operations
+  (`review/ledger-project.sh` names its satelle.dev project) the review checks
+  facts as well as code. `review/facts.sh` reads the story the PR's title names
+  (`ID-<n>: <what> (<story id>)`) from the factory's satelle ledger, with
+  satelle.dev's `get_item`, and states each fact as `- <fact>: holds` or
+  `- <fact>: fails: <why>`:
+  - **raised**: the story is on the ledger and claims this PR with its tag
+    `pr:<repo>/<n>` (the factory's pr-open gate sets it for the factory's own
+    PRs; a story's PR in another repo is tagged by its worker);
+  - **proceed**: its first move left its start state through gates that all
+    accepted (the story was reviewed and marked to proceed);
+  - **gates**: every later move passed every gate its deciding attempt ran,
+    and none was forced;
+  - **state**: it is in its delivery, not in its start state, blocked, in
+    decision, done or cancelled;
+  - **riskelle**: the head's newest `riskelle` status from
+    github-actions[bot] is a success with a score.
+
+  The review APPROVES only when every fact holds, the code review accepts and
+  no `FOLLOW-UP:` is open; otherwise it posts REQUEST_CHANGES naming each
+  failed fact and open follow-up. Who wrote the change or raised the PR does
+  not matter. A change request for a failed fact is reviewed again when the
+  review is asked again at the same head, so a fact fixed on the ledger needs
+  no new push. An unreadable ledger posts nothing.
+- **The ledger token.** No secret: run.sh asks GitHub for the job's OIDC token
+  (audience `satelle.dev`) and exchanges it at satelle.dev
+  (`AgentService/ExchangeWorkloadToken`) for a read-only agent token of at most
+  an hour. satelle.dev accepts the exchange only through the trust record of the
+  read-only agent `id4me-reviewer-ledger` in the id4me-operations workspace:
+  issuer `https://token.actions.githubusercontent.com`, subject
+  `repo:id4me-operations/id4me-delivery:ref:refs/heads/main`, audience
+  `satelle.dev`. The token is masked, never written, and unset for the
+  reviewer.
+- **Blocking items and considerations.** The reviewer sorts what it finds into
+  two lists: `blocking`, what this PR must change before it lands (a breach,
+  a defect, or work its own change leaves undone), and `considerations`, which
+  are listed and never hold it. Each blocking item is posted as a line
+  `FOLLOW-UP: <file>:<line>: <what to do>`, the marker the factory's gates
+  read; an approval carries no such line. So that reviews converge, the
+  reviewer is given the PR's conversation so far (`earlier.md`: every earlier
+  review, comment and line comment, oldest first). It does not repeat an
+  earlier consideration or a note an answer covers, and it repeats an earlier
+  blocking item only while it is undone and unanswered.
+- **A workflow that could replace riskelle's status.** In an id4me-operations
+  repo, the riskelle fact also fails when any workflow at the head, changed or
+  not, runs from the PR's own branch (any trigger but `pull_request_target`,
+  or `workflow_call` when no workflow in the repo calls it as
+  `./.github/workflows/...`) with a token that may write statuses or cancel runs:
+  `statuses: write`, `actions: write`, `write-all`, or no top-level
+  `permissions` block. Every repo's CI refuses a workflow without one, so an
+  ordinary CI edit passes. That is the one way a PR could cancel risk.yml's run and post its own
+  `riskelle` status. In public id4me-delivery, whose own risk.yml runs on
+  `pull_request`, the fact skips that risk.yml while the PR leaves it
+  unchanged, and fails a PR that changes it. The grants are read from each
+  workflow's YAML (its top-level and job-level `permissions`), so a grant named
+  only in a step's text is none, and a workflow that does not parse fails the
+  fact. The gate reads it from the diff, at the head, rather than
+  tying each status to its run with `actions: read`, which id4me-reviewer's
+  token does not have. The fix is in the PR itself: run that workflow on
+  `pull_request_target`, or give it permissions that cannot write statuses or
+  actions.
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`

@@ -13,7 +13,7 @@ for f in "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/tests/fake-* "$root"/re
   need "$f is not executable" [ -x "$f" ]
 done
 if command -v shellcheck >/dev/null; then
-  need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/actions/*/rerun-lost.sh
+  need "shellcheck" shellcheck -x -e SC1091,SC2016 "$root"/scripts/*.sh "$root"/tests/*.sh "$root"/review/review.sh "$root"/review/run.sh "$root"/review/app-token.sh "$root"/review/facts.sh "$root"/review/ledger-project.sh "$root"/actions/*/rerun-lost.sh
   need "shellcheck of the moved tests" shellcheck -x -e SC1091,SC2016,SC2015 "$root"/review/*.test.sh "$root"/actions/*/*.test.sh
 fi
 if grep -rnIE --exclude-dir=__pycache__ '^[[:space:]]*#[^!]|[[:space:]]#[[:space:]]' "$root/scripts" "$root/tests" "$root/.github" "$root/rulesets" "$root/review"/*.sh "$root/actions" "$root/agent"; then
@@ -52,6 +52,7 @@ need "the lab identity accepts more than a push to main" grep -q 'event_name: "p
 need "pr-review.yml runs off main" grep -qF "if: github.ref != 'refs/heads/main'" "$root/.github/workflows/pr-review.yml"
 need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/workflows/pr-review.yml" '$w | test("on:\n  workflow_dispatch:") and (test("pull_request|push:|workflow_run|schedule") | not)'
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
+need "the review reads the ledger of id4me-operations from its satelle.dev project" grep -qxF '  id4me-operations) echo prj_3deca42db1c5354d ;;' "$root/review/ledger-project.sh"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
 need "riskelle.yml does not score with the riskelle action whose status goes to the PR's head" grep -qxF '      - uses: bobmcallan/riskelle@86c2ade0104232b167a8c6d87894a72a55199133' "$root/.github/workflows/riskelle.yml"
