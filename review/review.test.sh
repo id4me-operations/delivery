@@ -466,6 +466,23 @@ teardown
 
 setup '{"decision": "accept", "notes": ""}'
 ledger
+echo '[{"context":"riskelle","state":"success","description":"Low · 4 / 100","creator":{"login":"dev"}}]' >"$T/statuses.json"
+st=$(lrun)
+[ "$st" -eq 3 ] && grep -q -- "^- riskelle: fails: riskelle: not scored" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a riskelle status from anyone but github-actions[bot] leaves the riskelle fact failing" || bad "other poster: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '#!/usr/bin/env bash\n[ "${2:-}" = "import yaml" ] && exit 1\nexec /usr/bin/python3 "$@"\n' >"$T/bin/python3"
+chmod +x "$T/bin/python3"
+st=$(lrun)
+[ "$st" -eq 1 ] && [ ! -e "$T/posted.json" ] && grep -q "has no PyYAML" "$T/out" &&
+  pass "a review job without PyYAML names it and posts nothing" || bad "no pyyaml: exit $st: $(cat "$T/out")"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
 printf '%s\n' .github/workflows/x.yml >"$T/files"
 wf x.yml 'on: [pull_request]\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - run: "echo write-all, statuses: write"\n'
 st=$(lrun)

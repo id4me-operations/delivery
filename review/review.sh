@@ -93,6 +93,8 @@ if [ -n "$ledger" ]; then
   unset ledger_token
   [ "$fst" -le 1 ] || { echo "review: cannot read the satelle ledger for $repo#$pr; nothing posted" >&2; exit 1; }
   [ "$fst" -eq 0 ] || facts_ok=no
+  python3 -c 'import yaml' 2>/dev/null ||
+    { echo "review: the review job's python3 has no PyYAML, so the workflows' permissions cannot be read for the riskelle fact; nothing posted" >&2; exit 1; }
   unsafe=""
   listing=$(gh api "repos/$repo/contents/.github/workflows?ref=$head" --jq '.[].path') || { listing=""; unsafe=" .github/workflows (unreadable at ${head:0:12})"; }
   declare -A wtext=()

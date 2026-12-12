@@ -23,6 +23,7 @@ def ok: . == "accept" or . == "skip" or . == "skipped";
   (if ($j | length) == 0 then "- proceed: fails: \($sid) never left \($start)"
    elif ($j[0].t | startswith($start + "->") | not) then "- proceed: fails: the first move of \($sid), \($j[0].t), is not out of its start state \($start)"
    elif ($j[0].runs | length) == 0 then "- proceed: fails: \($sid) left \($start) by \($j[0].t) with no gate"
+   elif ([$j[0].runs[] | select(.result == "accept")] | length) == 0 then "- proceed: fails: \($sid) left \($start) by \($j[0].t) with every gate skipped, none accepting"
    elif $j[0].forced or ([$j[0].runs[] | select(.result | ok | not)] | length) > 0 then "- proceed: fails: \($sid) left \($start) by \($j[0].t) past a gate that did not accept"
    else "- proceed: holds: \($sid) left \($start) by \($j[0].t), its gates accepting (\([$j[0].runs[].gate] | join(", ")))" end),
   (if ($bad | length) > 0 then "- gates: fails: \($bad | join("; "))"

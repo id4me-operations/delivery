@@ -105,6 +105,11 @@ st=$(run)
 [ "$st" -eq 1 ] && grep -q '^- proceed: fails: sto_0123abcd left backlog by backlog->in_progress with no gate' "$T/out" &&
   pass "a story moved out of backlog with no gate fails proceed" || bad "ungated proceed: exit $st: $(cat "$T/out")"
 
+{ ev item.created '{"status":"backlog"}'; gate a1 assessment 'backlog->in_progress' skip; move backlog in_progress; } | item in_progress '["pr:r/7"]'
+st=$(run)
+[ "$st" -eq 1 ] && grep -q '^- proceed: fails: sto_0123abcd left backlog by backlog->in_progress with every gate skipped, none accepting' "$T/out" &&
+  pass "a story moved out of backlog by skipped gates alone fails proceed" || bad "skipped proceed: exit $st: $(cat "$T/out")"
+
 for s in "done" cancelled blocked decision; do
   item "$s" '["pr:r/7"]' <"$T/events"
   st=$(run)
