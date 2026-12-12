@@ -8,6 +8,8 @@ on:
         type: string
         default: v0.21.0
 
+permissions: {}
+
 jobs:
   riskelle:
     runs-on: ubuntu-latest
