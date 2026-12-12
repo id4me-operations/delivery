@@ -43,7 +43,8 @@ need "main allows a merge method other than merge or squash" jq -e '.rules[] | s
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
 never "a workflow applies a ruleset" grep -rq 'rulesets.sh apply' "$root/.github"
-never "a workflow runs on pull_request_target or workflow_run" grep -rqE 'pull_request_target|workflow_run' "$root/.github"
+never "a workflow other than risk.yml runs on pull_request_target or workflow_run" bash -c 'grep -rlE "pull_request_target|workflow_run" "$1" | grep -vqxF "$1/workflows/risk.yml"' _ "$root/.github"
+never "a workflow other than risk.yml calls riskelle.yml" bash -c 'grep -rlF "workflows/riskelle.yml@" "$1" | grep -vqxF "$1/workflows/risk.yml"' _ "$root/.github"
 never "a workflow holds a GitHub App key" grep -rqiE 'app_key|private.key' "$root/.github"
 need "lab-deploy.yml deploys off a push to main" grep -qF "github.event_name != 'push' || github.ref != 'refs/heads/main'" "$root/.github/workflows/lab-deploy.yml"
 never "lab-deploy.yml deploys a tag" grep -q 'refs/tags' "$root/.github/workflows/lab-deploy.yml"
@@ -54,9 +55,14 @@ need "pr-review.yml does not read the reviewer identity from the repository vari
 need "the review reads the ledger of id4me-operations from its satelle.dev project" grep -qxF '  id4me-operations) echo prj_3deca42db1c5354d ;;' "$root/review/ledger-project.sh"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
+need "riskelle.yml does not score with the riskelle action whose status goes to the PR's head" grep -qxF '      - uses: bobmcallan/riskelle@86c2ade0104232b167a8c6d87894a72a55199133' "$root/.github/workflows/riskelle.yml"
 need "riskelle.yml does not run on a GitHub-hosted runner" grep -qxF '    runs-on: ubuntu-latest' "$root/.github/workflows/riskelle.yml"
 need "risk.yml does not run riskelle on a pull request's open, push and reopen" grep -qF 'types: [opened, synchronize, reopened]' "$root/.github/workflows/risk.yml"
-need "risk.yml does not call riskelle.yml at main" grep -qxF '    uses: id4me-operations/id4me-delivery/.github/workflows/riskelle.yml@main' "$root/.github/workflows/risk.yml"
+need "risk.yml does not run on pull_request_target, from the base branch's copy" grep -qxF '  pull_request_target:' "$root/.github/workflows/risk.yml"
+never "risk.yml runs on pull_request, where a PR's own copy would score it" grep -qE '^  pull_request:' "$root/.github/workflows/risk.yml"
+need "risk.yml does not call riskelle.yml at a pinned commit" grep -qxE '    uses: id4me-operations/id4me-delivery/\.github/workflows/riskelle\.yml@[0-9a-f]{40}' "$root/.github/workflows/risk.yml"
+never "riskelle.yml checks out a ref of its own, which could put the PR's head in the working tree" grep -qE '^ +ref:' "$root/.github/workflows/riskelle.yml"
+never "riskelle.yml is given a secret" grep -q 'secrets' "$root/.github/workflows/risk.yml" "$root/.github/workflows/riskelle.yml"
 need "risk.yml cannot post the riskelle status" grep -qxF '      statuses: write' "$root/.github/workflows/risk.yml"
 
 never "a compiled Python file is tracked" git -C "$root" ls-files --error-unmatch '*.pyc'

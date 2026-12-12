@@ -77,6 +77,9 @@ check() {
         differs)
           echo "$repo: .github/workflows/risk.yml differs from $ORG/$DELIVERY_REPO's on main, so the riskelle status it posts is not the model's"
           [ "$rc" -ge 1 ] || rc=1 ;;
+        missing)
+          echo "$repo: has no .github/workflows/risk.yml on its default branch to post riskelle, which the declaration requires"
+          [ "$rc" -ge 1 ] || rc=1 ;;
         unread)
           echo "$repo: whether .github/workflows/risk.yml matches $ORG/$DELIVERY_REPO's on main could not be read"
           rc=2 ;;
