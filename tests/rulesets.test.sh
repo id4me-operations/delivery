@@ -10,8 +10,8 @@ cp "$root/rulesets/main.json" "$FAKE/decl/main.json"
 echo '[{"name":"id4me-dashboard","archived":false},{"name":"old","archived":true}]' >"$FAKE/api/orgs_id4me-operations_repos.json"
 echo '[{"id":7,"name":"main","source_type":"Repository"},{"id":9,"name":"main","source_type":"Organization"}]' >"$api.json"
 caller="$FAKE/api/repos_id4me-operations_id4me-dashboard_contents_.github_workflows_risk.yml.json"
-model="$FAKE/api/repos_id4me-operations_id4me-delivery_contents_.github_workflows_risk.yml.json"
-cp "$root/.github/workflows/risk.yml" "$model"
+model="$FAKE/api/repos_id4me-operations_id4me-delivery_contents_callers_risk.yml.json"
+cp "$root/callers/risk.yml" "$model"
 cp "$model" "$caller"
 jq '. + {id: 7, source_type: "Repository", source: "id4me-operations/id4me-dashboard", current_user_can_bypass: "never", rules: (.rules | reverse | map(if .type == "pull_request" then .parameters += {required_reviewers: []} else . end))}' \
   "$FAKE/decl/main.json" >"${api}_7.json"
@@ -68,7 +68,7 @@ cp "$model" "$caller"
 jq '. + {id: 7, source_type: "Repository"}' "$FAKE/decl/main.json" >"${api}_7.json"
 sed 's/cancel-in-progress: true/cancel-in-progress: false/' "$model" >"$caller"
 if out=$("$root/scripts/rulesets.sh" check id4me-dashboard); then echo "a risk.yml unlike the model went unreported: $out"; exit 1; fi
-grep -q "id4me-dashboard: .github/workflows/risk.yml differs from id4me-operations/id4me-delivery's on main" <<<"$out" || { echo "check said: $out"; exit 1; }
+grep -q "id4me-dashboard: .github/workflows/risk.yml differs from id4me-operations/id4me-delivery's callers/risk.yml on main" <<<"$out" || { echo "check said: $out"; exit 1; }
 grep -q 'id4me-dashboard: main: matches' <<<"$out" || { echo "check said: $out"; exit 1; }
 cp "$model" "$caller"
 

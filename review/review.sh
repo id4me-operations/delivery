@@ -60,7 +60,11 @@ fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
 if grep -q '^\.github/' <<<"$files"; then
-  score="$score (this PR changes .github/: risk.yml runs on pull_request_target from the base branch, so this PR cannot change what scores it, but read any workflow it adds or changes for a step that posts statuses)"
+  if [ "$repo" = "${RISK_ON_PULL_REQUEST:-id4me-operations/id4me-delivery}" ]; then
+    score="$score (this PR changes .github/, and $repo, being public, runs risk.yml on pull_request, so the PR's own workflows posted this status: read it against the diff)"
+  else
+    score="$score (this PR changes .github/: risk.yml runs on pull_request_target from the base branch, so this PR cannot change what scores it, but read any workflow it adds or changes for a step that posts statuses)"
+  fi
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 

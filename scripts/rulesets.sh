@@ -75,13 +75,13 @@ check() {
     if [ "$riskelle" -eq 1 ]; then
       case $(riskelle_caller "$repo") in
         differs)
-          echo "$repo: .github/workflows/risk.yml differs from $ORG/$DELIVERY_REPO's on main, so the riskelle status it posts is not the model's"
+          echo "$repo: .github/workflows/risk.yml differs from $ORG/$DELIVERY_REPO's callers/risk.yml on main, so the riskelle status it posts is not the model's"
           [ "$rc" -ge 1 ] || rc=1 ;;
         missing)
           echo "$repo: has no .github/workflows/risk.yml on its default branch to post riskelle, which the declaration requires"
           [ "$rc" -ge 1 ] || rc=1 ;;
         unread)
-          echo "$repo: whether .github/workflows/risk.yml matches $ORG/$DELIVERY_REPO's on main could not be read"
+          echo "$repo: whether .github/workflows/risk.yml matches $ORG/$DELIVERY_REPO's callers/risk.yml on main could not be read"
           rc=2 ;;
       esac
     fi
@@ -107,7 +107,9 @@ riskelle_caller() {
   local out model err state
   err=$(mktemp)
   if out=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$1/contents/.github/workflows/risk.yml" </dev/null 2>"$err"); then
-    if ! model=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/.github/workflows/risk.yml?ref=main" </dev/null 2>/dev/null); then
+    if [ "$1" = "$DELIVERY_REPO" ]; then
+      state=present
+    elif ! model=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/callers/risk.yml?ref=main" </dev/null 2>/dev/null); then
       state=unread
     elif [ "$out" = "$model" ]; then
       state=present

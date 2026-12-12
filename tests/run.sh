@@ -43,7 +43,7 @@ need "main allows a merge method other than merge or squash" jq -e '.rules[] | s
 
 never "a workflow runs on a self-hosted runner" grep -q 'self-hosted' "$root"/.github/workflows/*.yml
 never "a workflow applies a ruleset" grep -rq 'rulesets.sh apply' "$root/.github"
-never "a workflow other than risk.yml runs on pull_request_target or workflow_run" bash -c 'grep -rlE "pull_request_target|workflow_run" "$1" | grep -vqxF "$1/workflows/risk.yml"' _ "$root/.github"
+never "a workflow runs on pull_request_target or workflow_run, which GitHub restricts on this public repo" grep -rqE 'pull_request_target|workflow_run' "$root/.github"
 never "a workflow other than risk.yml calls riskelle.yml" bash -c 'grep -rlF "workflows/riskelle.yml@" "$1" | grep -vqxF "$1/workflows/risk.yml"' _ "$root/.github"
 never "a workflow holds a GitHub App key" grep -rqiE 'app_key|private.key' "$root/.github"
 need "lab-deploy.yml deploys off a push to main" grep -qF "github.event_name != 'push' || github.ref != 'refs/heads/main'" "$root/.github/workflows/lab-deploy.yml"
@@ -57,8 +57,10 @@ need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/work
 need "riskelle.yml does not score with the riskelle action whose status goes to the PR's head" grep -qxF '      - uses: bobmcallan/riskelle@86c2ade0104232b167a8c6d87894a72a55199133' "$root/.github/workflows/riskelle.yml"
 need "riskelle.yml does not run on a GitHub-hosted runner" grep -qxF '    runs-on: ubuntu-latest' "$root/.github/workflows/riskelle.yml"
 need "risk.yml does not run riskelle on a pull request's open, push and reopen" grep -qF 'types: [opened, synchronize, reopened]' "$root/.github/workflows/risk.yml"
-need "risk.yml does not run on pull_request_target, from the base branch's copy" grep -qxF '  pull_request_target:' "$root/.github/workflows/risk.yml"
-never "risk.yml runs on pull_request, where a PR's own copy would score it" grep -qE '^  pull_request:' "$root/.github/workflows/risk.yml"
+need "risk.yml does not run on pull_request" grep -qxF '  pull_request:' "$root/.github/workflows/risk.yml"
+need "callers/risk.yml does not run on pull_request_target, from the base branch's copy" grep -qxF '  pull_request_target:' "$root/callers/risk.yml"
+never "callers/risk.yml runs on pull_request, where a PR's own copy would score it" grep -qE '^  pull_request:' "$root/callers/risk.yml"
+need "callers/risk.yml differs from risk.yml by more than its trigger" bash -c 'sed "s/^  pull_request_target:$/  pull_request:/" "$1/callers/risk.yml" | cmp -s - "$1/.github/workflows/risk.yml"' _ "$root"
 need "risk.yml does not call riskelle.yml at a pinned commit" grep -qxE '    uses: id4me-operations/id4me-delivery/\.github/workflows/riskelle\.yml@[0-9a-f]{40}' "$root/.github/workflows/risk.yml"
 never "riskelle.yml checks out a ref of its own, which could put the PR's head in the working tree" grep -qE '^ +ref:' "$root/.github/workflows/riskelle.yml"
 never "riskelle.yml is given a secret" grep -q 'secrets' "$root/.github/workflows/risk.yml" "$root/.github/workflows/riskelle.yml"

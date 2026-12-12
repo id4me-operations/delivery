@@ -107,6 +107,14 @@ st=$(run)
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
+echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
+printf '%s\n' .github/workflows/risk.yml >"$T/files"
+st=$(RISK_ON_PULL_REQUEST=o/r run)
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 2 / 100 (this PR changes .github/, and o/r, being public, runs risk.yml on pull_request, so the PR's own workflows posted this status: read it against the diff)" ] &&
+  pass "a .github/ PR in the public repo, scored on pull_request, is told so" || bad "public flag: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 10 / 100","target_url":"https://github.com/id4me-operations/id4me-planning/pull/2#issuecomment-7640011200","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 st=$(run)
 [ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 10 / 100" ] &&
