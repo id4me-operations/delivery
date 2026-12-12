@@ -265,7 +265,10 @@ runs on `pull_request`, and tests/run.sh holds it to `callers/risk.yml` but
 for that trigger line, and holds every workflow here off `pull_request_target`
 and `workflow_run`. A PR here runs its own copy, so its score is only as
 trustworthy as its diff. That trust rests on two things. A fork PR gets a
-read-only token, so it cannot post a status. And the fact gate's riskelle rule
+read-only token, so it cannot post a status: its own run cannot post one
+either, so a fork PR here is never scored, review.sh says `not scored`, and
+once `main` requires `riskelle` it cannot merge until someone with write access
+re-opens its change from a branch in this repo. And the fact gate's riskelle rule
 (sto_088b727c) fails a PR that adds or changes a workflow running from its own
 branch with a write grant. review.sh says which case a `.github/` PR is in.
 
