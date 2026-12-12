@@ -38,9 +38,11 @@ if [ "$(at_head APPROVED)" -gt 0 ]; then
   echo "review: $bot's approval is reported at ${head:0:12} but id4me-reviewer/approved is not set there (a merge moved the review); reviewing the head"
 fi
 
-risk=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100" | jq -s 'add // []' |
-  jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")] | first | select(. != null and .state == "success") | .description // empty') ||
+statuses=$(gh api --paginate "repos/$repo/commits/$head/statuses?per_page=100") ||
   { echo "review: cannot read the statuses of $repo at ${head:0:12}" >&2; exit 1; }
+risk=$(jq -s 'add // []' <<<"$statuses" |
+  jq -r '[.[] | select(.context == "riskelle" and .creator.login == "github-actions[bot]")] | first | select(. != null and .state == "success") | .description // empty') ||
+  { echo "review: cannot read the riskelle status of $repo at ${head:0:12}" >&2; exit 1; }
 score="riskelle: ${risk:-not scored (no riskelle status from github-actions[bot] on ${head:0:12})}"
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }

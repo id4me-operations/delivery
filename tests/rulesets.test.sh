@@ -47,7 +47,12 @@ jq '.rules = [.rules[] | select(.type != "deletion")]' "$FAKE/decl/main.json" >"
 rm "$caller"
 if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply to a repo with no riskelle caller succeeded: $out"; exit 1; fi
 [ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset that requires riskelle to a repo with no risk.yml: $(cat "$FAKE/writes")"; exit 1; }
-grep -q 'id4me-dashboard: main: not applied: it requires riskelle' <<<"$out" || { echo "apply said: $out"; exit 1; }
+grep -q 'id4me-dashboard: main: not applied: it requires riskelle, and the repo has no .github/workflows/risk.yml' <<<"$out" || { echo "apply said: $out"; exit 1; }
+echo 'gh: Bad Gateway (HTTP 502)' >"$caller.err"
+if out=$(env -u GITHUB_ACTIONS "$root/scripts/rulesets.sh" apply id4me-dashboard 2>&1); then echo "apply with an unreadable riskelle caller succeeded: $out"; exit 1; fi
+[ ! -s "$FAKE/writes" ] || { echo "apply wrote a ruleset while the riskelle caller could not be read: $(cat "$FAKE/writes")"; exit 1; }
+grep -q 'id4me-dashboard: main: not applied: it requires riskelle, and whether the repo.s default branch has .github/workflows/risk.yml could not be read' <<<"$out" || { echo "apply said: $out"; exit 1; }
+rm "$caller.err"
 echo '{"path":".github/workflows/risk.yml"}' >"$caller"
 
 unset RULESETS_DIR

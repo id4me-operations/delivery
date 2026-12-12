@@ -82,9 +82,16 @@ check() {
   return "$rc"
 }
 
-unposted() {
-  jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle")' "$2" >/dev/null || return 1
-  ! "$GH" api "repos/$ORG/$1/contents/.github/workflows/risk.yml" --jq .path </dev/null >/dev/null 2>&1
+riskelle_caller() {
+  local out
+  jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("riskelle")' "$2" >/dev/null || { echo present; return; }
+  if out=$("$GH" api "repos/$ORG/$1/contents/.github/workflows/risk.yml" --jq .path </dev/null 2>&1); then
+    echo present
+  elif grep -q 'HTTP 404' <<<"$out"; then
+    echo missing
+  else
+    echo unread
+  fi
 }
 
 apply() {
@@ -93,11 +100,16 @@ apply() {
   for repo in $(repos "$@"); do
     for decl in "$dir"/*.json; do
       name=$(jq -er .name "$decl")
-      if unposted "$repo" "$decl"; then
-        echo "$repo: $name: not applied: it requires riskelle, and the repo has no .github/workflows/risk.yml on its default branch to post it"
-        held=1
-        continue
-      fi
+      case $(riskelle_caller "$repo" "$decl") in
+        missing)
+          echo "$repo: $name: not applied: it requires riskelle, and the repo has no .github/workflows/risk.yml on its default branch to post it"
+          held=1
+          continue ;;
+        unread)
+          echo "$repo: $name: not applied: it requires riskelle, and whether the repo's default branch has .github/workflows/risk.yml could not be read"
+          held=1
+          continue ;;
+      esac
       id=$(live_id "$repo" "$name")
       if [ -z "$id" ]; then
         "$GH" api -X POST "repos/$ORG/$repo/rulesets" --input "$decl" >/dev/null
