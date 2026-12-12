@@ -54,6 +54,7 @@ need "pr-review.yml is not dispatch-only" jq -e -n --rawfile w "$root/.github/wo
 need "pr-review.yml does not read the reviewer identity from the repository variable" grep -qF 'REVIEWER_IDENTITY_ID: ${{ vars.REVIEWER_IDENTITY_ID }}' "$root/.github/workflows/pr-review.yml"
 never "a workflow passes a secret to the review" grep -q 'secrets\.' "$root/.github/workflows/pr-review.yml"
 need "riskelle.yml is not reusable" grep -q 'workflow_call:' "$root/.github/workflows/riskelle.yml"
+need "riskelle.yml does not score with the riskelle action whose status goes to the PR's head" grep -qxF '      - uses: bobmcallan/riskelle@86c2ade0104232b167a8c6d87894a72a55199133' "$root/.github/workflows/riskelle.yml"
 need "riskelle.yml does not run on a GitHub-hosted runner" grep -qxF '    runs-on: ubuntu-latest' "$root/.github/workflows/riskelle.yml"
 need "risk.yml does not run riskelle on a pull request's open, push and reopen" grep -qF 'types: [opened, synchronize, reopened]' "$root/.github/workflows/risk.yml"
 need "risk.yml does not run on pull_request_target, from the base branch's copy" grep -qxF '  pull_request_target:' "$root/.github/workflows/risk.yml"

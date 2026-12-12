@@ -212,10 +212,11 @@ inside that job, so no developer, session or machine can mint one.
 - **riskelle's score.** review.sh reads the head's `riskelle` status, posted
   by github-actions[bot], hands it to the reviewer as `riskelle.txt` and
   starts the review with it (`riskelle: <Level> · <total> / 100`, `not
-  scored` or `not read`). A PR that changes `.github/` gets `not trusted`:
-  `pull_request` runs the PR's own workflows, so any of them could have posted
-  the status. Owner, 2026-12-12: "riskelle needs to be part of the review, if a
-  pr is raised, riskelle is executed on the change."
+  scored` or `not read`). Two different successful scores on the head read
+  `not trusted`. A PR that changes `.github/` keeps its score, which main's
+  risk.yml posted on `pull_request_target`, with a note to read any workflow
+  it adds for a step that posts statuses. Owner, 2026-12-12: "riskelle needs to
+  be part of the review, if a pr is raised, riskelle is executed on the change."
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its
   base branch so a PR cannot lower its own bar. The reviewer is `claude -p`
