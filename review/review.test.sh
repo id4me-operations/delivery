@@ -466,6 +466,24 @@ teardown
 
 setup '{"decision": "accept", "notes": ""}'
 ledger
+printf '%s\n' .github/workflows/x.yml >"$T/files"
+wf x.yml 'on: [pull_request]\npermissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - run: "echo write-all, statuses: write"\n'
+st=$(lrun)
+[ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "a grant named only in a step's text is no grant: the workflow's YAML is read" || bad "grant in text: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
+printf '%s\n' src/x.go >"$T/files"
+cp "$HERE"/../.github/workflows/*.yml "$T/tree/.github/workflows/"
+st=$(RISK_ON_PULL_REQUEST=o/r lrun)
+[ "$st" -eq 0 ] && grep -qx -- "- riskelle: holds: riskelle scored ${HEAD1:0:12}" <<<"$(jq -r .body "$T/posted.json")" &&
+  pass "this repo's own workflows, as they are, leave the riskelle fact holding on a PR that leaves them unchanged" || bad "own workflows: exit $st: $(jq -r .body "$T/posted.json" 2>/dev/null)"
+teardown
+
+setup '{"decision": "accept", "notes": ""}'
+ledger
 printf '%s\n' .github/actions/post/action.yml >"$T/files"
 wf old-ci.yml 'on: [pull_request]\npermissions:\n  statuses: write\njobs: {}\n'
 st=$(lrun)

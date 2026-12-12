@@ -274,7 +274,10 @@ inside that job, so no developer, session or machine can mint one.
   ordinary CI edit passes. That is the one way a PR could cancel risk.yml's run and post its own
   `riskelle` status. In public id4me-delivery, whose own risk.yml runs on
   `pull_request`, the fact skips that risk.yml while the PR leaves it
-  unchanged, and fails a PR that changes it. The gate reads it from the diff, at the head, rather than
+  unchanged, and fails a PR that changes it. The grants are read from each
+  workflow's YAML (its top-level and job-level `permissions`), so a grant named
+  only in a step's text is none, and a workflow that does not parse fails the
+  fact. The gate reads it from the diff, at the head, rather than
   tying each status to its run with `actions: read`, which id4me-reviewer's
   token does not have. The fix is in the PR itself: run that workflow on
   `pull_request_target`, or give it permissions that cannot write statuses or

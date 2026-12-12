@@ -71,6 +71,19 @@ if grep -q '^\.github/' <<<"$files"; then
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 
+grants_safe() {
+  python3 -c '
+import sys, yaml
+doc = yaml.safe_load(sys.stdin.read())
+def writes(p):
+    return p in ("write-all", "write") or (isinstance(p, dict) and any(p.get(k) == "write" for k in ("statuses", "actions")))
+jobs = doc.get("jobs") if isinstance(doc, dict) else None
+ok = isinstance(doc, dict) and "permissions" in doc and not writes(doc["permissions"])
+ok = ok and not (isinstance(jobs, dict) and any(isinstance(j, dict) and writes(j.get("permissions")) for j in jobs.values()))
+sys.exit(0 if ok else 1)
+' <<<"$1" 2>/dev/null
+}
+
 facts=""
 facts_ok=yes
 ledger=$("$here/ledger-project.sh" "${repo%%/*}")
@@ -99,7 +112,7 @@ if [ -n "$ledger" ]; then
     if [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events"; then
       if ! grep -qx workflow_call <<<"$events" || ! grep -qxF "$wf" <<<"$callers"; then continue; fi
     fi
-    if grep -qE '(statuses|actions)["\047]?[[:space:]]*:[[:space:]]*["\047]?write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
+    if ! grants_safe "$text"; then
       unsafe="$unsafe $wf"
     fi
   done

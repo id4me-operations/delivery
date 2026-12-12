@@ -20,7 +20,11 @@ jobs:
       - name: every workflow declares top-level permissions that cannot write statuses or actions (job-level grants are id4me-reviewer's riskelle gate)
         run: |
           python3 - <<'PY'
-          import glob, sys, yaml
+          import glob, sys
+          try:
+              import yaml
+          except ImportError:
+              sys.exit("PyYAML is not installed for the runner's python3, so the workflows cannot be read; install it (python3 -m pip install pyyaml) before this step")
           bad = []
           for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")):
               try:
