@@ -2,7 +2,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
-cleanup() { rm -rf "${bare:-}"; [ -n "${RULESETS_DIR:-}" ] || rm -rf "${dir:-}"; }
+cleanup() { [ -n "${RULESETS_DIR:-}" ] || rm -rf "${dir:-}"; }
 trap cleanup EXIT
 
 usage() { echo "usage: $0 check|apply [repo...]" >&2; exit 2; }
@@ -101,22 +101,28 @@ requires_riskelle() {
 }
 
 riskelle_caller() {
-  local out model
-  if out=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$1/contents/.github/workflows/risk.yml" </dev/null 2>&1); then
-    model=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/.github/workflows/risk.yml?ref=main" </dev/null 2>/dev/null) ||
-      { echo unread; return; }
-    if [ "$out" = "$model" ]; then echo present; else echo differs; fi
-  elif grep -q 'HTTP 404' <<<"$out"; then
-    echo missing
+  local out model err state
+  err=$(mktemp)
+  if out=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$1/contents/.github/workflows/risk.yml" </dev/null 2>"$err"); then
+    if ! model=$("$GH" api -H 'Accept: application/vnd.github.raw' "repos/$ORG/$DELIVERY_REPO/contents/.github/workflows/risk.yml?ref=main" </dev/null 2>/dev/null); then
+      state=unread
+    elif [ "$out" = "$model" ]; then
+      state=present
+    else
+      state=differs
+    fi
+  elif grep -q 'HTTP 404' "$err"; then
+    state=missing
   else
-    echo unread
+    state=unread
   fi
+  rm -f "$err"
+  echo "$state"
 }
 
 apply() {
   [ -z "${GITHUB_ACTIONS:-}" ] || { echo "apply runs with a signed-in login, never in a workflow" >&2; exit 2; }
-  local repo decl name id held=0 rc=0 caller live
-  bare=$(mktemp -d)
+  local repo decl name id held=0 rc=0 caller
   for repo in $(repos "$@"); do
     caller=""
     for decl in "$dir"/*.json; do
@@ -130,20 +136,9 @@ apply() {
             held=1
             continue ;;
           missing)
-            live='{}'
-            if [ -n "$id" ] && ! live=$("$GH" api "repos/$ORG/$repo/rulesets/$id" </dev/null); then
-              echo "$repo: $name: not applied: the live ruleset $id could not be read, so whether it already requires riskelle is unknown"
-              held=1
-              continue
-            fi
-            if requires_riskelle <<<"$live"; then
-              echo "$repo: $name: riskelle kept: the live ruleset requires it, though the repo has no .github/workflows/risk.yml"
-            else
-              jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= map(select(.context != "riskelle"))' "$decl" >"$bare/$name.json"
-              decl="$bare/$name.json"
-              echo "$repo: $name: riskelle not required yet: the repo has no .github/workflows/risk.yml on its default branch to post it; the rest of the ruleset is applied"
-            fi
-            held=1 ;;
+            echo "$repo: $name: not applied: the repo has no .github/workflows/risk.yml on its default branch to post riskelle; land its caller first"
+            held=1
+            continue ;;
         esac
       fi
       if [ -z "$id" ]; then

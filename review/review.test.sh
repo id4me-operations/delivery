@@ -19,8 +19,6 @@ setup() {
   echo '[]' >"$T/reviews.json"
   echo '[]' >"$T/statuses.json"
   echo src/x.go >"$T/files"
-  printf 'jobs: riskelle\n' >"$T/model"
-  cp "$T/model" "$T/caller"
   : >"$T/calls"
   cat >"$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -45,8 +43,6 @@ case "$args" in
     echo "$args" | grep -oE 'commits/[0-9a-f]+' >"$STUB/statuses.read"; cat "$STUB/statuses.json" ;;
   *"application/vnd.github.diff"*) echo "diff --git a/x b/x" ;;
   *"contents/REVIEW.md?ref=main"*) echo "repo rules" ;;
-  *"contents/.github/workflows/risk.yml?ref=main"*) [ -e "$STUB/model" ] || { echo "HTTP 404" >&2; exit 1; }; cat "$STUB/model" ;;
-  *"contents/.github/workflows/risk.yml?ref="*) [ -e "$STUB/caller" ] || { echo "HTTP 404" >&2; exit 1; }; cat "$STUB/caller" ;;
   *"repos/o/r/pulls/7 -q .head.sha"*) cat "$STUB/head_after" ;;
   *"repos/o/r/pulls/7"*) pr "$(cat "$STUB/head")" ;;
   *) echo "stub gh: unexpected: $args" >&2; exit 9 ;;
@@ -106,34 +102,15 @@ setup '{"decision": "accept", "notes": ""}'
 echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
 printf '%s\n' src/x.go .github/workflows/risk.yml >"$T/files"
 st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: Low · 2 / 100 (this PR changes .github/, so its own workflows may have posted this status: read it against the diff)" ] &&
-  pass "a PR that changes .github/ has its score flagged" || bad "flag: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
-grep -q "contents/.github/workflows/risk.yml?ref=$HEAD1" "$T/calls" && pass "the head's risk.yml is read at the head" || bad "risk.yml read: $(grep risk.yml "$T/calls")"
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status; it reads Low · 2 / 100)" ] &&
+  pass "a PR that changes .github/ has its score not trusted" || bad "untrusted: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'
-echo '[{"context":"riskelle","state":"success","description":"Low · 2 / 100","creator":{"login":"github-actions[bot]"}}]' >"$T/statuses.json"
-printf '%s\n' .github/workflows/risk.yml >"$T/files"
-printf 'jobs: anything\n' >"$T/caller"
+printf '%s\n' .github/actions/x/action.yml >"$T/files"
 st=$(run)
-[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (this PR changes .github/workflows/risk.yml, which posts the riskelle status, and at ${HEAD1:0:12} it differs from id4me-operations/id4me-delivery's on main)" ] &&
-  pass "a score posted by a risk.yml unlike the model is not trusted" || bad "untrusted: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
-teardown
-
-setup '{"decision": "accept", "notes": ""}'
-printf '%s\n' .github/workflows/risk.yml >"$T/files"
-rm "$T/caller"
-st=$(run)
-[ "$st" -eq 0 ] && [[ "$(jq -r .body "$T/posted.json" | head -1)" == "riskelle: not trusted"* ]] &&
-  pass "a PR that deletes risk.yml has its score not trusted" || bad "deleted caller: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
-teardown
-
-setup '{"decision": "accept", "notes": ""}'
-printf '%s\n' .github/workflows/risk.yml >"$T/files"
-rm "$T/model"
-st=$(run)
-[ "$st" -ne 0 ] && [ ! -e "$T/posted.json" ] && ! grep -q '^claude' "$T/calls" &&
-  pass "a model that cannot be read posts nothing" || bad "unread model: exit $st, posted: $(cat "$T/posted.json" 2>/dev/null)"
+[ "$st" -eq 0 ] && [ "$(jq -r .body "$T/posted.json" | head -1)" = "riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status)" ] &&
+  pass "an unscored PR that changes .github/ is not trusted, naming no score" || bad "untrusted unscored: exit $st, $(jq -r .body "$T/posted.json" 2>/dev/null | head -1)"
 teardown
 
 setup '{"decision": "accept", "notes": ""}'

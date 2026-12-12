@@ -129,18 +129,16 @@ scripts/rulesets.sh apply [repo...]   # refused in a workflow; creates or update
 ```
 
 With no repo named, both cover every repo of the organisation that is not
-archived. While `main` requires `riskelle`, `apply` gives a repo whose default
-branch has no `.github/workflows/risk.yml` the rest of the ruleset without
-`riskelle`, unless its live ruleset already requires it, which is kept. A repo
-where that file, or its live ruleset, cannot be read is not applied at all.
-Either way apply says so and exits non-zero, so no repo is held by a status it
-cannot post and no required `riskelle` is dropped. `check` also reports a repo
-whose `risk.yml` differs from this repo's on main, the model every caller
-copies, since a changed caller can post a `riskelle` status the model would not.
-Until every repo's caller lands, `check` and the factory's doctor report that
-difference for the repos still without one. A new repo gets its rulesets when
-it is created: `scripts/rulesets.sh apply <repo>`. `check` is the drift check;
-the factory's doctor runs the same comparison read-only.
+archived. While `main` requires `riskelle`, `apply` writes nothing to a repo
+whose default branch has no `.github/workflows/risk.yml` to post it, or where
+that file cannot be read: it says so and exits non-zero, so no repo is held by
+a status it cannot post and what is applied is always the declaration. A repo's
+caller lands first, then `apply <repo>`. `check` also reports a repo whose
+`risk.yml` differs from this repo's on main, the model every caller copies,
+since a changed caller can post a `riskelle` status the model would not. A new
+repo gets its rulesets once its caller is on main:
+`scripts/rulesets.sh apply <repo>`. `check` is the drift check; the factory's
+doctor runs the same comparison read-only.
 
 ## Lab deploys
 
@@ -213,8 +211,10 @@ inside that job, so no developer, session or machine can mint one.
   `gh workflow run pr-review.yml -R id4me-operations/id4me-delivery -f repo=<owner/repo> -f pr=<n>`.
 - **riskelle's score.** review.sh reads the head's `riskelle` status, posted
   by github-actions[bot], hands it to the reviewer as `riskelle.txt` and
-  starts the review with it (`riskelle: <Level> · <total> / 100`, or `not
-  scored`). Owner, 2026-12-12: "riskelle needs to be part of the review, if a
+  starts the review with it (`riskelle: <Level> · <total> / 100`, `not
+  scored` or `not read`). A PR that changes `.github/` gets `not trusted`:
+  `pull_request` runs the PR's own workflows, so any of them could have posted
+  the status. Owner, 2026-12-12: "riskelle needs to be part of the review, if a
   pr is raised, riskelle is executed on the change."
 - **What it reviews.** The PR's title, body and diff, against
   `review/criteria.md` and the target repo's own `REVIEW.md`, read from its

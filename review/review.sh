@@ -57,14 +57,9 @@ fi
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[].filename') ||
   { echo "review: cannot read the files $repo#$pr changes" >&2; exit 1; }
 if grep -q '^\.github/' <<<"$files"; then
-  score="$score (this PR changes .github/, so its own workflows may have posted this status: read it against the diff)"
-fi
-if grep -qx '\.github/workflows/risk\.yml' <<<"$files"; then
-  model=$(gh api -H "Accept: application/vnd.github.raw" "repos/id4me-operations/id4me-delivery/contents/.github/workflows/risk.yml?ref=main") ||
-    { echo "review: cannot read id4me-operations/id4me-delivery's .github/workflows/risk.yml on main" >&2; exit 1; }
-  caller=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/.github/workflows/risk.yml?ref=$head" 2>/dev/null) || caller=""
-  [ "$caller" = "$model" ] ||
-    score="riskelle: not trusted (this PR changes .github/workflows/risk.yml, which posts the riskelle status, and at ${head:0:12} it differs from id4me-operations/id4me-delivery's on main)"
+  claimed=""
+  [[ $score =~ ^riskelle:\ ((Low|Medium|High|approved-by-rule)\ ·\ [0-9]{1,3}\ /\ 100) ]] && claimed="; it reads ${BASH_REMATCH[1]}"
+  score="riskelle: not trusted (this PR changes .github/, and pull_request runs its own workflows, so any of them could have posted this status${claimed})"
 fi
 printf '%s\n' "$score" >"$work/riskelle.txt"
 
