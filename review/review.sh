@@ -24,7 +24,7 @@ reviews=$(gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -s
 at_head() { jq --arg c "$head" --arg b "$bot" --arg s "$1" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == $s and ((.body // "") | contains($m)))] | length' <<<"$reviews"; }
 moved=$(jq -r --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b)] | last | select(. != null and .commit_id == $c and ((.body // "") | contains($m) | not)) | .state' <<<"$reviews")
 [ -z "$moved" ] || echo "review: $bot's $moved review is reported at ${head:0:12} but names an earlier head (a push moved it); reviewing the head"
-at_fact_head() { jq --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == "CHANGES_REQUESTED" and ((.body // "") | contains($m)) and ((.body // "") | test("(^|\n)- [a-z]+: fails: ")))] | length' <<<"$reviews"; }
+at_fact_head() { jq --arg c "$head" --arg b "$bot" --arg m "$mark" '[.[] | select(.user.login == $b and .commit_id == $c and .state == "CHANGES_REQUESTED" and ((.body // "") | contains($m)) and ((.body // "") | test("(^|\n)Changes requested: the process facts do not all hold\\.(\n|$)")))] | length' <<<"$reviews"; }
 if [ "$(at_head CHANGES_REQUESTED)" -gt "$(at_fact_head)" ]; then
   echo "review: $bot already requested changes on $repo#$pr at ${head:0:12}; nothing to do"
   exit 0
@@ -78,9 +78,13 @@ if [ -n "$ledger" ]; then
     { echo "review: cannot read the files $repo#$pr removes" >&2; exit 1; }
   for wf in $(grep -E '^\.github/workflows/[^/]+\.ya?ml$' <<<"$files" | grep -vxF -f <(printf '%s\n' "$removed") || true); do
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$wf?ref=$head") || { unsafe="$unsafe $wf (unreadable at ${head:0:12})"; continue; }
-    triggers=$(awk '/^("?on"?|true):/ { f = 1; sub(/^[^:]*:/, ""); print; next } f && /^[^[:space:]#]/ { f = 0 } f' <<<"$text")
-    grep -qE '(^|[^a-z_])(push|pull_request|pull_request_review|pull_request_review_comment|workflow_run|workflow_dispatch|schedule|issue_comment|issues|check_run|check_suite|status|merge_group|repository_dispatch|release|create|delete|label)([^a-z_]|$)' <<<"$triggers" || continue
-    if grep -qE '^[[:space:]]*(statuses|actions):[[:space:]]*write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
+    events=$(awk '
+      /^("?on"?|true):/ { f = 1; s = $0; sub(/^[^:]*:[[:space:]]*/, "", s); sub(/#.*/, "", s); gsub(/[][{},"\047]/, " ", s); n = split(s, a, " "); for (i = 1; i <= n; i++) print a[i]; next }
+      f && /^[^[:space:]#]/ { f = 0 }
+      f && /^[[:space:]]+[^[:space:]#]/ { match($0, /^[[:space:]]+/); if (!ind) ind = RLENGTH; if (RLENGTH == ind) { k = $0; sub(/^[[:space:]]+(-[[:space:]]*)?/, "", k); sub(/[[:space:]]*(:.*|#.*)?$/, "", k); gsub(/["\047]/, "", k); print k } }
+    ' <<<"$text" | sed 's/:$//')
+    [ -n "$events" ] && ! grep -qvxE 'pull_request_target|workflow_call' <<<"$events" && continue
+    if grep -qE '(statuses|actions)["\047]?[[:space:]]*:[[:space:]]*["\047]?write|write-all' <<<"$text" || ! grep -qE '^permissions:' <<<"$text"; then
       unsafe="$unsafe $wf"
     fi
   done
@@ -97,10 +101,12 @@ fi
 printf '%s' "$reviews" >"$work/reviews.json"
 gh api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/comments.json"
 gh api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" | jq -s 'add // []' >"$work/inline.json"
-jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --slurpfile i "$work/inline.json" '
-  [($r[0][] | select((.body // "") != "") | {at: (.submitted_at // ""), who: .user.login, what: ("review, " + (.state // "") + " at " + ((.commit_id // "")[0:12]))}  + {body}),
-   ($c[0][] | {at: (.created_at // ""), who: .user.login, what: "comment", body}),
-   ($i[0][] | {at: (.created_at // ""), who: .user.login, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
+author=$(jq -r '.user.login // ""' <<<"$pr_json")
+jq -nr --slurpfile r "$work/reviews.json" --slurpfile c "$work/comments.json" --slurpfile i "$work/inline.json" --arg a "$author" --arg b "$bot" '
+  def counts: .user.login == $a or .user.login == $b or ((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"));
+  [($r[0][] | select((.body // "") != "" and counts) | {at: (.submitted_at // ""), who: .user.login, what: ("review, " + (.state // "") + " at " + ((.commit_id // "")[0:12]))}  + {body}),
+   ($c[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: "comment", body}),
+   ($i[0][] | select(counts) | {at: (.created_at // ""), who: .user.login, what: ("comment on " + (.path // "") + ":" + ((.line // .original_line // 0) | tostring)), body})]
   | sort_by(.at) | if length == 0 then "(none)" else .[] | "### \(.what), by \(.who) \(.at)\n\n\(.body // "")\n" end' |
   tail -c 100000 >"$work/earlier.md"
 rm -f "$work/reviews.json" "$work/comments.json" "$work/inline.json"
@@ -142,8 +148,11 @@ case "$decision" in
 esac
 open=$({ grep -c '^FOLLOW-UP: ' <<<"$blocking" || true; })
 held=""
+if [ "$decision" = reject ]; then
+  held="the code review finds a breach or a defect that must not ship"
+fi
 if [ "$facts_ok" != yes ]; then
-  held="the process facts do not all hold"
+  held="${held:+$held, and }the process facts do not all hold"
 fi
 if [ "$open" -gt 0 ]; then
   held="${held:+$held, and }$open blocking item(s) are open: complete them in this pull request"

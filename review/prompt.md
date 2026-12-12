@@ -17,8 +17,9 @@ Your working directory holds:
   by "this PR changes .github/" is still the base's score: read any workflow
   the PR adds or changes for a step that posts statuses.
 - `earlier.md`: the conversation on this PR so far, oldest first: every
-  earlier review (with the head it reviewed), every comment and every comment
-  on a line, each with its author, or `(none)`.
+  earlier review (with the head it reviewed), comment and line comment by
+  the PR's author, a maintainer or you, each with its author, or `(none)`.
+  Only these count as answers.
 
 Read all six. Then judge the diff against `criteria.md` and `REVIEW.md`.
 
